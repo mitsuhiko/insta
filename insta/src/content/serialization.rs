@@ -99,19 +99,190 @@ impl Content {
     pub(crate) fn sort_maps(&mut self) {
         self.walk(&mut |content| {
             if let Content::Map(ref mut items) = content {
-                // try to compare by key first, if that fails compare by the
-                // object value.  That way some values normalize, and if we
-                // can't normalize we still have a stable order.
-                items.sort_by(|a, b| match (a.0.as_key(), b.0.as_key()) {
-                    (Key::Other, _) | (_, Key::Other) => {
-                        a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal)
-                    }
-                    (ref a, ref b) => a.cmp(b),
-                })
+                // Scalar keys use `Key`'s ordering. Composite keys use
+                // `cmp_content`: finite floats stay on `partial_cmp` (`-0.0`
+                // equals `0.0`), and only `NaN` falls back to `total_cmp`.
+                items.sort_by(|a, b| a.0.cmp_for_sort(&b.0));
             }
             true
         })
     }
+
+    /// Order used by [`Self::sort_maps`] and `sorted_redaction`.
+    ///
+    /// Scalar values keep [`Key`]'s ordering. Composite values use
+    /// [`Self::cmp_content`]. That is not a total order for every `Content`
+    /// value: a newtype or `Option` compared with a different variant still
+    /// follows the pre-existing `as_key` path.
+    pub(crate) fn cmp_for_sort(&self, other: &Self) -> Ordering {
+        match (self.as_key(), other.as_key()) {
+            (Key::Other, _) | (_, Key::Other) => self.cmp_content(other),
+            (ref left, ref right) => left.cmp(right),
+        }
+    }
+
+    /// Structural order for composite values.
+    ///
+    /// Finite floats use `partial_cmp`, so `-0.0 == 0.0` and a later field or
+    /// element breaks the tie. `NaN` makes `partial_cmp` return `None` and
+    /// falls back to `total_cmp`, which is what stops `sort_by` from panicking.
+    pub(crate) fn cmp_content(&self, other: &Self) -> Ordering {
+        let rank = |content: &Content| -> u8 {
+            match content {
+                Content::Bool(_) => 0,
+                Content::U8(_) => 1,
+                Content::U16(_) => 2,
+                Content::U32(_) => 3,
+                Content::U64(_) => 4,
+                Content::U128(_) => 5,
+                Content::I8(_) => 6,
+                Content::I16(_) => 7,
+                Content::I32(_) => 8,
+                Content::I64(_) => 9,
+                Content::I128(_) => 10,
+                Content::F32(_) => 11,
+                Content::F64(_) => 12,
+                Content::Char(_) => 13,
+                Content::String(_) => 14,
+                Content::Bytes(_) => 15,
+                Content::None => 16,
+                Content::Some(_) => 17,
+                Content::Unit => 18,
+                Content::UnitStruct(_) => 19,
+                Content::UnitVariant(_, _, _) => 20,
+                Content::NewtypeStruct(_, _) => 21,
+                Content::NewtypeVariant(_, _, _, _) => 22,
+                Content::Seq(_) => 23,
+                Content::Tuple(_) => 24,
+                Content::TupleStruct(_, _) => 25,
+                Content::TupleVariant(_, _, _, _) => 26,
+                Content::Map(_) => 27,
+                Content::Struct(_, _) => 28,
+                Content::StructVariant(_, _, _, _) => 29,
+            }
+        };
+        match rank(self).cmp(&rank(other)) {
+            Ordering::Equal => {}
+            ordering => return ordering,
+        }
+        match (self, other) {
+            (Content::Bool(left), Content::Bool(right)) => left.cmp(right),
+            (Content::U8(left), Content::U8(right)) => left.cmp(right),
+            (Content::U16(left), Content::U16(right)) => left.cmp(right),
+            (Content::U32(left), Content::U32(right)) => left.cmp(right),
+            (Content::U64(left), Content::U64(right)) => left.cmp(right),
+            (Content::U128(left), Content::U128(right)) => left.cmp(right),
+            (Content::I8(left), Content::I8(right)) => left.cmp(right),
+            (Content::I16(left), Content::I16(right)) => left.cmp(right),
+            (Content::I32(left), Content::I32(right)) => left.cmp(right),
+            (Content::I64(left), Content::I64(right)) => left.cmp(right),
+            (Content::I128(left), Content::I128(right)) => left.cmp(right),
+            (Content::F32(left), Content::F32(right)) => left
+                .partial_cmp(right)
+                .unwrap_or_else(|| left.total_cmp(right)),
+            (Content::F64(left), Content::F64(right)) => left
+                .partial_cmp(right)
+                .unwrap_or_else(|| left.total_cmp(right)),
+            (Content::Char(left), Content::Char(right)) => left.cmp(right),
+            (Content::String(left), Content::String(right)) => left.cmp(right),
+            (Content::Bytes(left), Content::Bytes(right)) => left.cmp(right),
+            (Content::None, Content::None) | (Content::Unit, Content::Unit) => Ordering::Equal,
+            (Content::Some(left), Content::Some(right)) => left.cmp_content(right),
+            (Content::UnitStruct(left), Content::UnitStruct(right)) => left.cmp(right),
+            (
+                Content::UnitVariant(left_name, left_index, left_variant),
+                Content::UnitVariant(right_name, right_index, right_variant),
+            ) => left_name
+                .cmp(right_name)
+                .then(left_index.cmp(right_index))
+                .then(left_variant.cmp(right_variant)),
+            (
+                Content::NewtypeStruct(left_name, left_value),
+                Content::NewtypeStruct(right_name, right_value),
+            ) => left_name
+                .cmp(right_name)
+                .then_with(|| left_value.cmp_content(right_value)),
+            (
+                Content::NewtypeVariant(left_name, left_index, left_variant, left_value),
+                Content::NewtypeVariant(right_name, right_index, right_variant, right_value),
+            ) => left_name
+                .cmp(right_name)
+                .then(left_index.cmp(right_index))
+                .then(left_variant.cmp(right_variant))
+                .then_with(|| left_value.cmp_content(right_value)),
+            (Content::Seq(left), Content::Seq(right))
+            | (Content::Tuple(left), Content::Tuple(right)) => cmp_content_slice(left, right),
+            (
+                Content::TupleStruct(left_name, left_values),
+                Content::TupleStruct(right_name, right_values),
+            ) => left_name
+                .cmp(right_name)
+                .then_with(|| cmp_content_slice(left_values, right_values)),
+            (
+                Content::TupleVariant(left_name, left_index, left_variant, left_values),
+                Content::TupleVariant(right_name, right_index, right_variant, right_values),
+            ) => left_name
+                .cmp(right_name)
+                .then(left_index.cmp(right_index))
+                .then(left_variant.cmp(right_variant))
+                .then_with(|| cmp_content_slice(left_values, right_values)),
+            (Content::Map(left), Content::Map(right)) => {
+                let len = left.len().min(right.len());
+                for i in 0..len {
+                    match left[i]
+                        .0
+                        .cmp_content(&right[i].0)
+                        .then_with(|| left[i].1.cmp_content(&right[i].1))
+                    {
+                        Ordering::Equal => {}
+                        ordering => return ordering,
+                    }
+                }
+                left.len().cmp(&right.len())
+            }
+            (
+                Content::Struct(left_name, left_fields),
+                Content::Struct(right_name, right_fields),
+            ) => left_name
+                .cmp(right_name)
+                .then_with(|| cmp_fields(left_fields, right_fields)),
+            (
+                Content::StructVariant(left_name, left_index, left_variant, left_fields),
+                Content::StructVariant(right_name, right_index, right_variant, right_fields),
+            ) => left_name
+                .cmp(right_name)
+                .then(left_index.cmp(right_index))
+                .then(left_variant.cmp(right_variant))
+                .then_with(|| cmp_fields(left_fields, right_fields)),
+            _ => unreachable!("matching content discriminants"),
+        }
+    }
+}
+
+fn cmp_content_slice(left: &[Content], right: &[Content]) -> Ordering {
+    let len = left.len().min(right.len());
+    for i in 0..len {
+        match left[i].cmp_content(&right[i]) {
+            Ordering::Equal => {}
+            ordering => return ordering,
+        }
+    }
+    left.len().cmp(&right.len())
+}
+
+fn cmp_fields(left: &[(&str, Content)], right: &[(&str, Content)]) -> Ordering {
+    let len = left.len().min(right.len());
+    for i in 0..len {
+        match left[i]
+            .0
+            .cmp(right[i].0)
+            .then_with(|| left[i].1.cmp_content(&right[i].1))
+        {
+            Ordering::Equal => {}
+            ordering => return ordering,
+        }
+    }
+    left.len().cmp(&right.len())
 }
 
 #[cfg_attr(docsrs, doc(cfg(feature = "serde")))]
@@ -641,5 +812,77 @@ where
             self.variant,
             self.fields,
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sort_maps_nan_composite_keys_are_total_ordered() {
+        // Composite map keys use the same `partial_cmp().unwrap_or(Equal)`
+        // fallback as `sorted_redaction`. Enough NaN keys make `sort_by` panic.
+        let pattern = [
+            f64::NAN,
+            -1.0,
+            0.0,
+            1.0,
+            2.0,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        let entries = (0..32)
+            .map(|i| {
+                (
+                    Content::Seq(vec![Content::F64(pattern[i % pattern.len()])]),
+                    Content::U64(i as u64),
+                )
+            })
+            .collect();
+        let mut content = Content::Map(entries);
+        content.sort_maps();
+
+        let Content::Map(entries) = content else {
+            panic!("expected a map");
+        };
+        let keys: Vec<f64> = entries
+            .iter()
+            .map(|(key, _)| match key {
+                Content::Seq(values) => match values[0] {
+                    Content::F64(value) => value,
+                    _ => panic!("expected f64"),
+                },
+                _ => panic!("expected seq key"),
+            })
+            .collect();
+        for pair in keys.windows(2) {
+            assert!(
+                pair[0].total_cmp(&pair[1]) != Ordering::Greater,
+                "keys were not totally ordered: {keys:?}"
+            );
+        }
+        assert!(keys[0].is_infinite() && keys[0].is_sign_negative());
+        assert!(keys.last().unwrap().is_nan());
+    }
+
+    #[test]
+    fn nested_negative_nan_sorts_first() {
+        // YAML prints every NaN as `NaN`, so the sign has to be checked here.
+        let mut items = [
+            Content::Seq(vec![Content::F64(f64::NAN)]),
+            Content::Seq(vec![Content::F64(1.0)]),
+            Content::Seq(vec![Content::F64(-f64::NAN)]),
+            Content::Seq(vec![Content::F64(f64::NEG_INFINITY)]),
+        ];
+        items.sort_by(|left, right| left.cmp_for_sort(right));
+        let Content::Seq(values) = &items[0] else {
+            panic!("expected seq");
+        };
+        let Content::F64(value) = values[0] else {
+            panic!("expected f64");
+        };
+        assert!(value.is_nan());
+        assert!(value.is_sign_negative());
     }
 }

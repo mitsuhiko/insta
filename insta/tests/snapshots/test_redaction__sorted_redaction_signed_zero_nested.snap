@@ -1,0 +1,13 @@
+---
+source: insta/tests/test_redaction.rs
+assertion_line: 898
+expression: "&rows"
+---
+- - -0
+  - 0
+- - 0
+  - 1
+- - 0
+  - 50
+- - -0
+  - 100
