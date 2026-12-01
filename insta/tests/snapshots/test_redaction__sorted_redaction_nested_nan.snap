@@ -1,0 +1,8 @@
+---
+source: insta/tests/test_redaction.rs
+expression: "&samples"
+---
+- value: -inf
+- value: 1
+- value: inf
+- value: NaN

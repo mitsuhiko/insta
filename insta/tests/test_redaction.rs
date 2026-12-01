@@ -858,3 +858,87 @@ fn test_sorted_redaction_signed_mixed_width_keys() {
         }
     );
 }
+
+/// `NaN` inside a struct used to compare equal to every number.
+#[cfg(all(feature = "yaml", feature = "redactions"))]
+#[test]
+fn test_sorted_redaction_nested_nan() {
+    #[derive(Serialize)]
+    struct Sample {
+        value: f64,
+    }
+
+    let samples = vec![
+        Sample { value: f64::NAN },
+        Sample { value: 1.0 },
+        Sample {
+            value: f64::NEG_INFINITY,
+        },
+        Sample {
+            value: f64::INFINITY,
+        },
+    ];
+
+    assert_yaml_snapshot!(&samples, {
+        "." => insta::sorted_redaction()
+    });
+}
+
+/// `-0.0` stays equal to `0.0`, so the later element decides the order.
+#[cfg(all(feature = "yaml", feature = "redactions"))]
+#[test]
+fn test_sorted_redaction_signed_zero_nested() {
+    let rows = vec![
+        vec![-0.0, 0.0],
+        vec![0.0, 1.0],
+        vec![0.0, 50.0],
+        vec![-0.0, 100.0],
+    ];
+
+    assert_yaml_snapshot!(&rows, {
+        "." => insta::sorted_redaction()
+    });
+}
+
+/// When `x` is only a sign of zero, the struct sorts by `y`.
+#[cfg(all(feature = "yaml", feature = "redactions"))]
+#[test]
+fn test_sorted_redaction_signed_zero_struct() {
+    #[derive(Serialize)]
+    struct Point {
+        x: f64,
+        y: i32,
+    }
+
+    let points = vec![
+        Point { x: 0.0, y: 50 },
+        Point { x: -0.0, y: 100 },
+        Point { x: -0.0, y: 0 },
+        Point { x: 0.0, y: 1 },
+    ];
+
+    assert_yaml_snapshot!(&points, {
+        "." => insta::sorted_redaction()
+    });
+}
+
+/// Large enough that `slice::sort_by` rejects the old `NaN` comparator.
+/// Before the fix this panics with "does not correctly implement a total order".
+#[cfg(all(feature = "yaml", feature = "redactions"))]
+#[test]
+fn test_sorted_redaction_nested_nan_is_total_order() {
+    let pattern = [
+        f64::NAN,
+        -1.0,
+        0.0,
+        1.0,
+        2.0,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    let nested: Vec<Vec<f64>> = (0..24).map(|i| vec![pattern[i % pattern.len()]]).collect();
+
+    assert_yaml_snapshot!(&nested, {
+        "." => insta::sorted_redaction()
+    });
+}

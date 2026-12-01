@@ -1,0 +1,28 @@
+---
+source: insta/tests/test_redaction.rs
+expression: "&nested"
+---
+- - -inf
+- - -inf
+- - -inf
+- - -1
+- - -1
+- - -1
+- - -1
+- - 0
+- - 0
+- - 0
+- - 0
+- - 1
+- - 1
+- - 1
+- - 2
+- - 2
+- - 2
+- - inf
+- - inf
+- - inf
+- - NaN
+- - NaN
+- - NaN
+- - NaN
