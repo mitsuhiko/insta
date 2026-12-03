@@ -202,3 +202,52 @@ This is invalid yaml:
      }
     "##);
 }
+
+/// A value with both a control character and a quote is written in escaped
+/// format, where the quote is escaped, so the literal must not get `#`
+/// delimiters: `#"..."#` without the `r` prefix is not valid Rust.
+#[test]
+fn test_escaped_format_with_quotes_has_no_hashes() {
+    let test_project = TestFiles::new()
+        .add_cargo_toml("test_escaped_format_with_quotes")
+        .add_file(
+            "src/lib.rs",
+            r#####"
+#[test]
+fn test_cr_and_quote() {
+    insta::assert_snapshot!("a\r\"b\"", @"");
+}
+"#####
+                .to_string(),
+        )
+        .create_project();
+
+    let output = test_project
+        .insta_cmd()
+        .args(["test", "--accept"])
+        .output()
+        .unwrap();
+
+    assert!(&output.status.success());
+
+    assert_snapshot!(test_project.diff("src/lib.rs"), @r#"
+    --- Original: src/lib.rs
+    +++ Updated: src/lib.rs
+    @@ -1,5 +1,5 @@
+     
+     #[test]
+     fn test_cr_and_quote() {
+    -    insta::assert_snapshot!("a\r\"b\"", @"");
+    +    insta::assert_snapshot!("a\r\"b\"", @"a\r\"b\"");
+     }
+    "#);
+
+    // The accepted literal compiles and matches the value
+    let output = test_project.insta_cmd().args(["test"]).output().unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

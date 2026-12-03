@@ -800,7 +800,13 @@ impl TextSnapshotContents {
             out.push('r');
         }
 
-        let delimiter = "#".repeat(required_hashes(&contents));
+        // The escaped format escapes quotes, and `#` delimiters are only valid
+        // around raw strings.
+        let delimiter = if needs_escaping {
+            String::new()
+        } else {
+            "#".repeat(required_hashes(&contents))
+        };
 
         out.push_str(&delimiter);
 
@@ -1347,6 +1353,12 @@ hello
         TextSnapshotContents::new("a\rb\r\nc".to_string(), TextSnapshotKind::Inline).to_inline(""),
         // After CRLF normalization: "a\rb\nc" - has CR, uses escaped format
         r##""a\rb\nc""##
+    );
+
+    // Escaped format escapes quotes, so it needs no `#` delimiters
+    assert_eq!(
+        TextSnapshotContents::new("a\r\"b\"".to_string(), TextSnapshotKind::Inline).to_inline(""),
+        r##""a\r\"b\"""##
     );
 }
 
