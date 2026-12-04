@@ -148,10 +148,11 @@ where
 /// order does not depend on values that another redaction replaces.
 ///
 /// Nested floats keep `partial_cmp`, so `-0.0` and `0.0` compare equal and a
-/// later field or element can decide the order. `NaN` falls back to
-/// [`f64::total_cmp`] (and [`f32::total_cmp`]) instead of comparing equal to
-/// every number, which made sorting panic or leave `NaN`s in place. Ordering
-/// a newtype or `Option` against a different variant is unchanged.
+/// later field or element can decide the order. All `NaN`s sort equal after
+/// `+inf` regardless of sign bit or payload, so sorting does not panic, does
+/// not vary across architectures, and lets later fields break ties between
+/// `NaN`s. Ordering across mixed newtype / `Option` scalar-vs-composite values
+/// is unchanged.
 ///
 /// ```rust
 /// # use insta::{Settings, sorted_redaction};

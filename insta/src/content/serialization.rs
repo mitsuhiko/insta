@@ -46,7 +46,13 @@ impl Ord for Key<'_> {
                 (Key::Bool(a), Key::Bool(b)) => Ord::cmp(a, b),
                 (Key::U64(a), Key::U64(b)) => Ord::cmp(a, b),
                 (Key::I64(a), Key::I64(b)) => Ord::cmp(a, b),
-                (Key::F64(a), Key::F64(b)) => f64_total_cmp(*a, *b),
+                (Key::F64(a), Key::F64(b)) => {
+                    if a.is_nan() || b.is_nan() {
+                        a.is_nan().cmp(&b.is_nan())
+                    } else {
+                        a.total_cmp(b)
+                    }
+                }
                 (Key::U128(a), Key::U128(b)) => Ord::cmp(a, b),
                 (Key::I128(a), Key::I128(b)) => Ord::cmp(a, b),
                 (Key::Str(a), Key::Str(b)) => Ord::cmp(a, b),
@@ -62,15 +68,6 @@ impl PartialOrd for Key<'_> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
-}
-
-fn f64_total_cmp(left: f64, right: f64) -> Ordering {
-    // this is taken from f64::total_cmp on newer rust versions
-    let mut left = left.to_bits() as i64;
-    let mut right = right.to_bits() as i64;
-    left ^= (((left >> 63) as u64) >> 1) as i64;
-    right ^= (((right >> 63) as u64) >> 1) as i64;
-    left.cmp(&right)
 }
 
 impl Content {
@@ -101,7 +98,7 @@ impl Content {
             if let Content::Map(ref mut items) = content {
                 // Scalar keys use `Key`'s ordering. Composite keys use
                 // `cmp_content`: finite floats stay on `partial_cmp` (`-0.0`
-                // equals `0.0`), and only `NaN` falls back to `total_cmp`.
+                // equals `0.0`), and all `NaN`s sort equal after `+inf`.
                 items.sort_by(|a, b| a.0.cmp_for_sort(&b.0));
             }
             true
@@ -110,10 +107,12 @@ impl Content {
 
     /// Order used by [`Self::sort_maps`] and `sorted_redaction`.
     ///
-    /// Scalar values keep [`Key`]'s ordering. Composite values use
-    /// [`Self::cmp_content`]. That is not a total order for every `Content`
-    /// value: a newtype or `Option` compared with a different variant still
-    /// follows the pre-existing `as_key` path.
+    /// Scalar values keep [`Key`]'s ordering (with all `NaN`s canonicalized
+    /// after `+inf`). Composite values use [`Self::cmp_content`]. That is not
+    /// a total order for every `Content` value: mixing newtypes (including
+    /// newtype enum variants) or `Option` values whose inner values fall on
+    /// different sides of `as_key` still follows the pre-existing `as_key`
+    /// path.
     pub(crate) fn cmp_for_sort(&self, other: &Self) -> Ordering {
         match (self.as_key(), other.as_key()) {
             (Key::Other, _) | (_, Key::Other) => self.cmp_content(other),
@@ -124,8 +123,10 @@ impl Content {
     /// Structural order for composite values.
     ///
     /// Finite floats use `partial_cmp`, so `-0.0 == 0.0` and a later field or
-    /// element breaks the tie. `NaN` makes `partial_cmp` return `None` and
-    /// falls back to `total_cmp`, which is what stops `sort_by` from panicking.
+    /// element breaks the tie. When `partial_cmp` returns `None` (at least one
+    /// operand is `NaN`), `is_nan().cmp(&is_nan())` places every `NaN` after
+    /// `+inf` regardless of sign bit or payload so ordering is architecture-
+    /// independent and later fields still break ties between `NaN`s.
     pub(crate) fn cmp_content(&self, other: &Self) -> Ordering {
         let rank = |content: &Content| -> u8 {
             match content {
@@ -179,10 +180,10 @@ impl Content {
             (Content::I128(left), Content::I128(right)) => left.cmp(right),
             (Content::F32(left), Content::F32(right)) => left
                 .partial_cmp(right)
-                .unwrap_or_else(|| left.total_cmp(right)),
+                .unwrap_or_else(|| left.is_nan().cmp(&right.is_nan())),
             (Content::F64(left), Content::F64(right)) => left
                 .partial_cmp(right)
-                .unwrap_or_else(|| left.total_cmp(right)),
+                .unwrap_or_else(|| left.is_nan().cmp(&right.is_nan())),
             (Content::Char(left), Content::Char(right)) => left.cmp(right),
             (Content::String(left), Content::String(right)) => left.cmp(right),
             (Content::Bytes(left), Content::Bytes(right)) => left.cmp(right),
@@ -825,6 +826,8 @@ mod tests {
         // fallback as `sorted_redaction`. Enough NaN keys make `sort_by` panic.
         let pattern = [
             f64::NAN,
+            f64::from_bits(0xfff8_0000_0000_0000), // x86_64 QNaN indefinite (-qNaN)
+            f64::from_bits(0x7ff8_0000_0000_0001),
             -1.0,
             0.0,
             1.0,
@@ -832,7 +835,7 @@ mod tests {
             f64::INFINITY,
             f64::NEG_INFINITY,
         ];
-        let entries = (0..32)
+        let entries = (0..36)
             .map(|i| {
                 (
                     Content::Seq(vec![Content::F64(pattern[i % pattern.len()])]),
@@ -857,8 +860,11 @@ mod tests {
             })
             .collect();
         for pair in keys.windows(2) {
+            let ord = pair[0]
+                .partial_cmp(&pair[1])
+                .unwrap_or_else(|| pair[0].is_nan().cmp(&pair[1].is_nan()));
             assert!(
-                pair[0].total_cmp(&pair[1]) != Ordering::Greater,
+                ord != Ordering::Greater,
                 "keys were not totally ordered: {keys:?}"
             );
         }
@@ -867,22 +873,98 @@ mod tests {
     }
 
     #[test]
-    fn nested_negative_nan_sorts_first() {
-        // YAML prints every NaN as `NaN`, so the sign has to be checked here.
+    fn nans_ignore_sign_and_payload_and_use_tie_breakers() {
+        let neg_qnan = f64::from_bits(0xfff8_0000_0000_0000);
+        let pos_qnan_1 = f64::from_bits(0x7ff8_0000_0000_0001);
+        let pos_qnan_2 = f64::from_bits(0x7ff8_0000_0000_0002);
+
+        // Nested: all NaNs sort after +inf regardless of sign/payload, and
+        // subsequent fields break ties between NaNs.
         let mut items = [
-            Content::Seq(vec![Content::F64(f64::NAN)]),
-            Content::Seq(vec![Content::F64(1.0)]),
-            Content::Seq(vec![Content::F64(-f64::NAN)]),
-            Content::Seq(vec![Content::F64(f64::NEG_INFINITY)]),
+            Content::Seq(vec![Content::F64(pos_qnan_1), Content::I32(100)]),
+            Content::Seq(vec![Content::F64(0.0), Content::I32(1)]),
+            Content::Seq(vec![Content::F64(neg_qnan), Content::I32(50)]),
+            Content::Seq(vec![Content::F64(pos_qnan_2), Content::I32(0)]),
+            Content::Seq(vec![Content::F64(f64::INFINITY), Content::I32(2)]),
+            Content::Seq(vec![Content::F64(f64::NEG_INFINITY), Content::I32(3)]),
         ];
         items.sort_by(|left, right| left.cmp_for_sort(right));
-        let Content::Seq(values) = &items[0] else {
-            panic!("expected seq");
-        };
-        let Content::F64(value) = values[0] else {
-            panic!("expected f64");
-        };
-        assert!(value.is_nan());
-        assert!(value.is_sign_negative());
+
+        let labels: Vec<(bool, i32)> = items
+            .iter()
+            .map(|item| match item {
+                Content::Seq(values) => match (&values[0], &values[1]) {
+                    (Content::F64(f), Content::I32(y)) => (f.is_nan(), *y),
+                    _ => panic!("expected (f64, i32)"),
+                },
+                _ => panic!("expected seq"),
+            })
+            .collect();
+        assert_eq!(
+            labels,
+            vec![
+                (false, 3),  // -inf
+                (false, 1),  // 0.0
+                (false, 2),  // +inf
+                (true, 0),   // +qNaN (payload 2) tied -> ordered by y = 0
+                (true, 50),  // -qNaN tied -> ordered by y = 50
+                (true, 100), // +qNaN (payload 1) tied -> ordered by y = 100
+            ]
+        );
+
+        // Top-level scalar floats: both -qNaN and +qNaN sort after +inf and
+        // compare equal, while signed zeroes keep Key::F64's -0.0 < 0.0 order.
+        let mut scalars = [
+            Content::F64(neg_qnan),
+            Content::F64(0.0),
+            Content::F64(-0.0),
+            Content::F64(f64::INFINITY),
+            Content::F64(f64::NEG_INFINITY),
+            Content::F64(pos_qnan_1),
+        ];
+        scalars.sort_by(|left, right| left.cmp_for_sort(right));
+        assert_eq!(
+            Content::F64(neg_qnan).cmp_for_sort(&Content::F64(pos_qnan_1)),
+            Ordering::Equal
+        );
+        let scalar_bits: Vec<u64> = scalars
+            .iter()
+            .map(|c| match c {
+                Content::F64(f) => f.to_bits(),
+                _ => panic!("expected f64"),
+            })
+            .collect();
+        assert_eq!(scalar_bits[0], f64::NEG_INFINITY.to_bits());
+        assert_eq!(scalar_bits[1], (-0.0_f64).to_bits());
+        assert_eq!(scalar_bits[2], 0.0_f64.to_bits());
+        assert_eq!(scalar_bits[3], f64::INFINITY.to_bits());
+        assert!(f64::from_bits(scalar_bits[4]).is_nan());
+        assert!(f64::from_bits(scalar_bits[5]).is_nan());
+    }
+
+    #[test]
+    fn f32_snan_and_qnan_compare_consistently_top_level_and_nested() {
+        let snan = f32::from_bits(0x7f80_0001);
+        let qnan = f32::from_bits(0x7fc0_0000);
+        let neg_qnan = f32::from_bits(0xffc0_0000);
+
+        assert_eq!(
+            Content::F32(snan).cmp_for_sort(&Content::F32(qnan)),
+            Ordering::Equal
+        );
+        assert_eq!(
+            Content::Seq(vec![Content::F32(snan)])
+                .cmp_for_sort(&Content::Seq(vec![Content::F32(qnan)])),
+            Ordering::Equal
+        );
+        assert_eq!(
+            Content::F32(neg_qnan).cmp_for_sort(&Content::F32(f32::INFINITY)),
+            Ordering::Greater
+        );
+        assert_eq!(
+            Content::Seq(vec![Content::F32(neg_qnan)])
+                .cmp_for_sort(&Content::Seq(vec![Content::F32(f32::INFINITY)])),
+            Ordering::Greater
+        );
     }
 }

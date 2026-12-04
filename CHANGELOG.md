@@ -8,9 +8,12 @@ All notable changes to insta and cargo-insta are documented here.
   `NaN`s unsorted, when an array, map, or struct contains a `NaN`. Inside
   those values, finite floats still use `partial_cmp`, so `-0.0` and `0.0`
   compare equal and a later field or element decides the order, as before.
-  Only `NaN` falls back to a total float order. Comparing a newtype or
-  `Option` with a different variant is a pre-existing inconsistency and is
-  not addressed here. #587
+  All `NaN`s (both scalar and nested) sort equal after `+inf` regardless of
+  sign bit or payload, so output does not depend on architecture-specific NaN
+  bits and later fields still break ties. Mixing newtypes (including newtype
+  enum variants) or `Option` values whose inner values fall on different sides
+  of `as_key` (scalar vs composite) is a pre-existing inconsistency and is not
+  addressed here. #587
 - Recognize edition 2024 merged doctests as doctests.  `cargo insta test`
   again warns that inline snapshots in doctests can't be updated, instead of
   silently passing, and file snapshots in merged doctests now fail with a
