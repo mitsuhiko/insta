@@ -4,6 +4,11 @@ All notable changes to insta and cargo-insta are documented here.
 
 ## Unreleased
 
+- Fix a panic when reading a YAML snapshot header or `insta.yaml` that
+  contains `.inf`, `+.inf`, `-.inf` or `.nan`.  These were recognized as
+  floats but then parsed with Rust's float parser, which doesn't accept them.
+  Strings starting with `+.` (such as an `info` value of `"+.inf"`) are now
+  quoted when written, so they read back as strings. #964
 - Recognize edition 2024 merged doctests as doctests.  `cargo insta test`
   again warns that inline snapshots in doctests can't be updated, instead of
   silently passing, and file snapshots in merged doctests now fail with a

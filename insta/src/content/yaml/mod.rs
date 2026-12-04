@@ -21,10 +21,10 @@ fn from_yaml_blob(blob: YamlValue, filename: &Path) -> Result<Content, Error> {
         YamlValue::Null => Ok(Content::None),
         YamlValue::Boolean(b) => Ok(Content::from(b)),
         YamlValue::Integer(num) => Ok(Content::from(num)),
-        YamlValue::Real(real_str) => {
-            let real: f64 = real_str.parse().unwrap();
-            Ok(Content::from(real))
-        }
+        real @ YamlValue::Real(_) => real
+            .into_f64()
+            .map(Content::from)
+            .ok_or_else(|| Error::FailedParsingYaml(filename.to_path_buf())),
         YamlValue::String(s) => Ok(Content::from(s)),
         YamlValue::Array(seq) => {
             let seq = seq
@@ -125,5 +125,48 @@ fn to_yaml_value(content: &Content) -> YamlValue {
             YamlValue::String(variant.to_string()),
             translate_fields(fields),
         )]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_special_floats() {
+        let path = Path::new("test.yaml");
+        for (input, expected) in [
+            (".inf", f64::INFINITY),
+            ("+.inf", f64::INFINITY),
+            ("-.Inf", f64::NEG_INFINITY),
+            ("1.5", 1.5),
+        ] {
+            let parsed = parse_str(&format!("value: {input}\n"), path).unwrap();
+            assert_eq!(
+                parsed,
+                Content::Map(vec![(Content::from("value"), Content::from(expected))]),
+                "{input}"
+            );
+        }
+        let parsed = parse_str("value: .nan\n", path).unwrap();
+        match parsed {
+            Content::Map(map) => match &map[0].1 {
+                Content::F64(f) => assert!(f.is_nan()),
+                other => panic!("expected NaN, got {other:?}"),
+            },
+            other => panic!("expected a map, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_float_like_strings_round_trip() {
+        let path = Path::new("test.yaml");
+        for s in [
+            "+.inf", "+.Inf", "+.INF", ".inf", "-.inf", ".nan", "NaN", "inf",
+        ] {
+            let content = Content::Map(vec![(Content::from("value"), Content::from(s))]);
+            let yaml = to_string(&content);
+            assert_eq!(parse_str(&yaml, path).unwrap(), content, "{s}: {yaml}");
+        }
     }
 }
