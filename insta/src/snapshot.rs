@@ -787,80 +787,76 @@ impl TextSnapshotContents {
     #[doc(hidden)]
     pub fn to_inline_indented(&self, indentation: &str, closing_indentation: &str) -> String {
         let contents = self.normalize();
-        let mut out = String::new();
 
-        let needs_escaping = Self::needs_escaped_format(&contents);
-
-        // We prefer raw strings for strings containing a quote or an escape
-        // character, as these would require escaping in regular strings.
-        // We can't use raw strings for control characters that need escaping.
-        // We don't use raw strings just for newlines, as they can appear
-        // literally in regular strings (avoids clippy::needless_raw_strings).
-        if !needs_escaping && contents.contains(['\\', '"']) {
-            out.push('r');
-        }
-
-        // The escaped format escapes quotes, and `#` delimiters are only valid
-        // around raw strings.
-        let delimiter = if needs_escaping {
-            String::new()
-        } else {
-            "#".repeat(required_hashes(&contents))
-        };
-
-        out.push_str(&delimiter);
+        // Reading a multiline literal back strips the smallest indentation of
+        // its non-empty lines. If every non-empty line of `contents` is itself
+        // indented (because the original value's least indented lines were
+        // whitespace-only and normalization made them empty), reparsing would
+        // strip that extra indentation too and the accepted snapshot would not
+        // match. Giving every line — empty ones included — a shared prefix
+        // ensures reparsing strips only that prefix.
+        let anchor_empty_lines = contents.contains('\n') && !min_indentation(&contents).is_empty();
 
         // If escaping is needed, use Rust's Debug formatting for escape sequences.
         // We don't attempt block mode for these (though not impossible to do so).
-        if needs_escaping {
-            out.push_str(format!("{contents:?}").as_str());
-        } else {
-            out.push('"');
-            // if we have more than one line we want to change into the block
-            // representation mode
-            if contents.contains('\n') {
-                // Reading the literal back strips the smallest indentation of
-                // its non-empty lines. Normally that is `indentation`, but if
-                // every non-empty line of `contents` is itself indented (the
-                // value's least indented lines were whitespace-only, and
-                // normalization made them empty), that extra indentation would
-                // be stripped too and the accepted snapshot would not match.
-                // In that case, write the empty lines with the indentation as
-                // well, so they mark how much to strip.
-                let indent_empty_lines = !min_indentation(&contents).is_empty();
-                let (indentation, closing_indentation) =
-                    if indent_empty_lines && indentation.is_empty() {
-                        (" ", " ")
-                    } else {
-                        (indentation, closing_indentation)
-                    };
-                out.extend(
-                    contents
-                        .lines()
-                        // Adds an additional newline at the start of multiline
-                        // string (not sure this is the clearest way of representing
-                        // it, but it works...)
-                        .map(|l| {
-                            format!(
-                                "\n{i}{l}",
-                                i = if l.is_empty() && !indent_empty_lines {
-                                    ""
-                                } else {
-                                    indentation
-                                },
-                                l = l
-                            )
-                        })
-                        // `lines` removes the final line ending — add back, with
-                        // `closing_indentation` before the closing delimiter.
-                        .chain(Some(format!("\n{closing_indentation}"))),
-                );
+        if Self::needs_escaped_format(&contents) {
+            return if anchor_empty_lines {
+                let anchored = format!(" {}", contents.replace('\n', "\n "));
+                format!("{anchored:?}")
             } else {
-                out.push_str(contents.as_str());
-            }
-            out.push('"');
+                format!("{contents:?}")
+            };
         }
 
+        let mut out = String::new();
+
+        // We prefer raw strings for strings containing a quote or an escape
+        // character, as these would require escaping in regular strings.
+        // We don't use raw strings just for newlines, as they can appear
+        // literally in regular strings (avoids clippy::needless_raw_strings).
+        let delimiter = if contents.contains(['\\', '"']) {
+            out.push('r');
+            "#".repeat(required_hashes(&contents))
+        } else {
+            String::new()
+        };
+
+        out.push_str(&delimiter);
+        out.push('"');
+        // if we have more than one line we want to change into the block
+        // representation mode
+        if contents.contains('\n') {
+            let (indentation, closing_indentation) = if anchor_empty_lines && indentation.is_empty()
+            {
+                (" ", " ")
+            } else {
+                (indentation, closing_indentation)
+            };
+            out.extend(
+                contents
+                    .lines()
+                    // Adds an additional newline at the start of multiline
+                    // string (not sure this is the clearest way of representing
+                    // it, but it works...)
+                    .map(|l| {
+                        format!(
+                            "\n{i}{l}",
+                            i = if l.is_empty() && !anchor_empty_lines {
+                                ""
+                            } else {
+                                indentation
+                            },
+                            l = l
+                        )
+                    })
+                    // `lines` removes the final line ending — add back, with
+                    // `closing_indentation` before the closing delimiter.
+                    .chain(Some(format!("\n{closing_indentation}"))),
+            );
+        } else {
+            out.push_str(contents.as_str());
+        }
+        out.push('"');
         out.push_str(&delimiter);
         out
     }
@@ -1620,6 +1616,46 @@ fn test_inline_snapshot_whitespace_only_line_roundtrip() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn test_inline_snapshot_whitespace_only_line_escaped_roundtrip() {
+    // Escaped-format multiline values with less-indented whitespace-only lines
+    // also need an indentation anchor so reparsing doesn't strip the remaining
+    // indentation from non-empty lines.
+    for (input, expected_inner) in [
+        (" \n    b\rc", " \n    b\rc"),
+        ("    a\n \n    b\rc", "    a\n \n    b\rc"),
+        (" \n    \"b\"\rc", " \n    \"b\"\rc"),
+        (" \n  \n    b\rc", " \n  \n    b\rc"),
+        ("\t\n\t\ta\rb", " \n \ta\rb"),
+    ] {
+        let value = TextSnapshotContents::new(input.to_string(), TextSnapshotKind::Inline);
+        let expected_literal = format!("{expected_inner:?}");
+        let reparsed = TextSnapshotContents::from_inline_literal(expected_inner);
+        assert!(
+            value.matches_latest(&reparsed),
+            "{value:?}: {:?} != {:?}",
+            value.to_string(),
+            reparsed.to_string()
+        );
+        for indentation in ["    ", "\t", ""] {
+            for literal in [
+                value.to_inline(indentation),
+                value.to_inline_indented(indentation, ""),
+            ] {
+                assert_eq!(literal, expected_literal);
+                assert_eq!(reparsed.to_inline_indented(indentation, ""), literal);
+            }
+        }
+    }
+
+    // Single-line values and multiline values without a less-indented
+    // whitespace-only line stay unanchored.
+    for (input, expected) in [(" \ra", r#"" \ra""#), ("\n    b\rc", r#""\nb\rc""#)] {
+        let value = TextSnapshotContents::new(input.to_string(), TextSnapshotKind::Inline);
+        assert_eq!(value.to_inline("    "), expected);
     }
 }
 

@@ -217,6 +217,11 @@ fn test_escaped_format_with_quotes_has_no_hashes() {
 fn test_cr_and_quote() {
     insta::assert_snapshot!("a\r\"b\"", @"");
 }
+
+#[test]
+fn test_cr_quote_and_whitespace_only_line() {
+    insta::assert_snapshot!(" \n    \"b\"\rc", @"");
+}
 "#####
                 .to_string(),
         )
@@ -233,12 +238,18 @@ fn test_cr_and_quote() {
     assert_snapshot!(test_project.diff("src/lib.rs"), @r#"
     --- Original: src/lib.rs
     +++ Updated: src/lib.rs
-    @@ -1,5 +1,5 @@
+    @@ -1,10 +1,10 @@
      
      #[test]
      fn test_cr_and_quote() {
     -    insta::assert_snapshot!("a\r\"b\"", @"");
     +    insta::assert_snapshot!("a\r\"b\"", @"a\r\"b\"");
+     }
+     
+     #[test]
+     fn test_cr_quote_and_whitespace_only_line() {
+    -    insta::assert_snapshot!(" \n    \"b\"\rc", @"");
+    +    insta::assert_snapshot!(" \n    \"b\"\rc", @" \n    \"b\"\rc");
      }
     "#);
 
