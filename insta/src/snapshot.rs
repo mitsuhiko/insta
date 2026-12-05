@@ -766,7 +766,14 @@ impl TextSnapshotContents {
         // \r in snapshot content is more likely to be data (terminal control
         // codes, binary output) than a line ending. If this assumption proves
         // wrong, we could add: .replace('\r', "\n")
-        out.replace("\r\n", "\n")
+        //
+        // All `\r` before a `\n` are removed, not only one. Otherwise `\r\r\n`
+        // would become `\r\n`, which turns into `\n` when the stored snapshot
+        // is normalized on the next run, so the snapshot would never match.
+        out.split('\n')
+            .map(|line| line.trim_end_matches('\r'))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// Returns the string literal, including `#` delimiters, to insert into a
@@ -1324,6 +1331,15 @@ hello
         r##""hello\n\rworld""##
     );
 
+    // All CRs before a LF are removed along with it
+    assert_eq!(
+        TextSnapshotContents::new("a\r\r\r\nb".to_string(), TextSnapshotKind::Inline).to_inline(""),
+        r##""
+a
+b
+""##
+    );
+
     // Mixed CR and CRLF
     assert_eq!(
         TextSnapshotContents::new("a\rb\r\nc".to_string(), TextSnapshotKind::Inline).to_inline(""),
@@ -1676,6 +1692,21 @@ fn test_pending_inline_snapshot_whitespace_only_line_roundtrip() {
     let reparsed = reparse_inline_literal(&new.to_inline("    "));
     let value = TextSnapshotContents::new(value.to_string(), TextSnapshotKind::Inline);
     assert!(value.matches_latest(&reparsed));
+}
+
+#[test]
+fn test_normalize_cr_before_crlf_is_stable() {
+    // Normalizing a normalized value must not change it again, otherwise the
+    // written snapshot doesn't match the value it was written for.
+    for kind in [TextSnapshotKind::File, TextSnapshotKind::Inline] {
+        let contents = TextSnapshotContents::new("a\r\r\nb\r\r\r\nc\rd".to_string(), kind);
+        let normalized = contents.to_string();
+        assert_eq!(normalized, "a\nb\nc\rd");
+        assert_eq!(
+            TextSnapshotContents::new(normalized, kind).to_string(),
+            contents.to_string()
+        );
+    }
 }
 
 #[test]

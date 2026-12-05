@@ -4,6 +4,10 @@ All notable changes to insta and cargo-insta are documented here.
 
 ## Unreleased
 
+- Fix text snapshots containing `\r\r\n` failing again after being accepted.
+  Only one `\r` before a `\n` was removed when normalizing, so the written
+  snapshot (with `\r\n`) normalized differently than the value it was written
+  for.  All `\r` before a `\n` are now removed.
 - Recognize edition 2024 merged doctests as doctests.  `cargo insta test`
   again warns that inline snapshots in doctests can't be updated, instead of
   silently passing, and file snapshots in merged doctests now fail with a
