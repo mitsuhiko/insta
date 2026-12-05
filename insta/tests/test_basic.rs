@@ -168,6 +168,20 @@ fn test_trailing_crlf() {
 }
 
 #[test]
+fn test_cr_before_crlf() {
+    insta::assert_snapshot!("foo\r\r\nbar\r\r\nbaz");
+}
+
+#[test]
+fn test_cr_before_crlf_inline() {
+    insta::assert_snapshot!("foo\r\r\r\nbar\r\r\r\nbaz", @"
+    foo
+    bar
+    baz
+    ");
+}
+
+#[test]
 fn test_trailing_crlf_inline() {
     insta::assert_snapshot!("foo\r\nbar\r\nbaz\r\n", @"
     foo
