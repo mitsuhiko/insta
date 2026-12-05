@@ -53,6 +53,9 @@ All notable changes to insta and cargo-insta are documented here.
 - `sorted_redaction()` now runs after all other redactions, so the sorted
   order no longer depends on values that another redaction replaces, whatever
   order the redactions are listed in. #683
+- Add `allow_duplicates_async!`, which works like `allow_duplicates!` for
+  async code. It returns a future that allows duplicate assertions across
+  `.await` points. #369
 
 ## 1.49.0
 
