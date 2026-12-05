@@ -53,6 +53,10 @@ All notable changes to insta and cargo-insta are documented here.
 - `sorted_redaction()` now runs after all other redactions, so the sorted
   order no longer depends on values that another redaction replaces, whatever
   order the redactions are listed in. #683
+- Fix accepting an inline snapshot whose value contains both a control
+  character such as `\r` and a `"`. The escaped literal was written with `#`
+  delimiters but without the `r` prefix (`@#"a\r\"b\""#`), which does not
+  compile. #963 (@kevincommits)
 
 ## 1.49.0
 
