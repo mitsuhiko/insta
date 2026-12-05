@@ -162,12 +162,20 @@ impl Serializer {
                         self.write_escaped_str(s);
                     } else if let Content::UnitVariant(_, _, variant) = real_key {
                         self.write_escaped_str(variant);
+                    } else if let Content::Char(c) = real_key {
+                        self.write_escaped_str(&c.to_string());
+                    } else if let Content::Bool(b) = real_key {
+                        self.write_escaped_str(if *b { "true" } else { "false" });
                     } else if let Some(num) = real_key.as_i64() {
                         self.write_escaped_str(&num.to_string());
                     } else if let Some(num) = real_key.as_i128() {
                         self.write_escaped_str(&num.to_string());
                     } else if let Some(num) = real_key.as_u128() {
                         self.write_escaped_str(&num.to_string());
+                    } else if let Some(num) = real_key.as_f64().filter(|num| num.is_finite()) {
+                        self.write_char('"');
+                        self.write_float(num, true);
+                        self.write_char('"');
                     } else {
                         panic!("cannot serialize maps without string keys to JSON");
                     }
@@ -406,6 +414,29 @@ fn test_to_string_unit_variant_keys() {
     {
       "A": true,
       "B": false
+    }
+    "#);
+}
+
+#[test]
+fn test_to_string_char_bool_float_keys() {
+    let content = Content::Map(vec![
+        (Content::from('a'), Content::from(1)),
+        (Content::from('"'), Content::from(2)),
+        (Content::from(false), Content::from(3)),
+        (Content::from(true), Content::from(4)),
+        (Content::from(1.5f64), Content::from(5)),
+        (Content::from(2.0f32), Content::from(6)),
+    ]);
+    let json = to_string_pretty(&content);
+    crate::assert_snapshot!(&json, @r#"
+    {
+      "a": 1,
+      "\"": 2,
+      "false": 3,
+      "true": 4,
+      "1.5": 5,
+      "2.0": 6
     }
     "#);
 }

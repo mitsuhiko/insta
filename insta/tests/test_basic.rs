@@ -142,6 +142,32 @@ fn test_large_u64_keyed_map_json() {
     "#);
 }
 
+#[cfg(feature = "json")]
+#[test]
+fn test_char_and_bool_keyed_map_json() {
+    use std::collections::BTreeMap;
+
+    let mut chars = BTreeMap::new();
+    chars.insert('a', 1);
+    chars.insert('b', 2);
+    assert_json_snapshot!(chars, @r#"
+    {
+      "a": 1,
+      "b": 2
+    }
+    "#);
+
+    let mut bools = BTreeMap::new();
+    bools.insert(false, "no");
+    bools.insert(true, "yes");
+    assert_json_snapshot!(bools, @r#"
+    {
+      "false": "no",
+      "true": "yes"
+    }
+    "#);
+}
+
 #[cfg(feature = "yaml")]
 #[test]
 fn insta_sort_order() {
