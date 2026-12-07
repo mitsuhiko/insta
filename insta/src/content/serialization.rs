@@ -5,6 +5,10 @@ use crate::content::Content;
 
 use serde::{ser, Serialize, Serializer};
 
+/// A bare scalar's sort key. The derived order compares variants in
+/// declaration order, so `Other` must stay last for every bare scalar to sort
+/// before every other value.
+#[derive(PartialEq, PartialOrd)]
 enum Key<'a> {
     Bool(bool),
     U64(u64),
@@ -15,42 +19,6 @@ enum Key<'a> {
     Str(&'a str),
     Bytes(&'a [u8]),
     Other,
-}
-
-impl Key<'_> {
-    /// Needed because [`std::mem::discriminant`] is not [`Ord`]
-    fn discriminant(&self) -> usize {
-        match self {
-            Key::Bool(_) => 1,
-            Key::U64(_) => 2,
-            Key::I64(_) => 3,
-            Key::F64(_) => 4,
-            Key::U128(_) => 5,
-            Key::I128(_) => 6,
-            Key::Str(_) => 7,
-            Key::Bytes(_) => 8,
-            Key::Other => 9,
-        }
-    }
-
-    fn cmp(&self, other: &Self) -> Ordering {
-        let self_discriminant = self.discriminant();
-        let other_discriminant = other.discriminant();
-        match Ord::cmp(&self_discriminant, &other_discriminant) {
-            Ordering::Equal => match (self, other) {
-                (Key::Bool(a), Key::Bool(b)) => Ord::cmp(a, b),
-                (Key::U64(a), Key::U64(b)) => Ord::cmp(a, b),
-                (Key::I64(a), Key::I64(b)) => Ord::cmp(a, b),
-                (Key::F64(a), Key::F64(b)) => cmp_f64(*a, *b),
-                (Key::U128(a), Key::U128(b)) => Ord::cmp(a, b),
-                (Key::I128(a), Key::I128(b)) => Ord::cmp(a, b),
-                (Key::Str(a), Key::Str(b)) => Ord::cmp(a, b),
-                (Key::Bytes(a), Key::Bytes(b)) => Ord::cmp(a, b),
-                _ => Ordering::Equal,
-            },
-            cmp => cmp,
-        }
-    }
 }
 
 /// Orders every `NaN` after `+inf` and equal to every other `NaN`, whatever
@@ -109,16 +77,15 @@ impl Content {
         })
     }
 
-    /// The order `sort_maps` and `sorted_redaction` sort by. Scalars compare
-    /// by [`Key`], so integers of different widths compare by value; other
-    /// values compare by [`Self::cmp_content`]. Scalars come first in
-    /// `Content`'s declaration order, so `cmp_content` sorts every scalar
-    /// before every other value and the two orders combine into a total one.
+    /// The order `sort_maps` and `sorted_redaction` sort by: by [`Key`], so
+    /// integers of different widths compare by value, then by
+    /// [`Self::cmp_content`] for values the key doesn't tell apart.
     pub(crate) fn cmp_for_sort(&self, other: &Self) -> Ordering {
         match (self.as_key(), other.as_key()) {
-            (Key::Other, _) | (_, Key::Other) => self.cmp_content(other),
-            (a, b) => a.cmp(&b),
+            (Key::F64(a), Key::F64(b)) => cmp_f64(a, b),
+            (a, b) => a.partial_cmp(&b).expect("only floats are unordered"),
         }
+        .then_with(|| self.cmp_content(other))
     }
 
     /// The derived `PartialOrd`, with floats ordered by `cmp_f64` so that a
