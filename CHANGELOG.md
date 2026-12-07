@@ -4,6 +4,11 @@ All notable changes to insta and cargo-insta are documented here.
 
 ## Unreleased
 
+- `sorted_redaction()` and `Settings::set_sort_maps` sort every `NaN` after
+  `+inf`, whether it is a sorted element or nested in one, such as a struct's
+  first field.  A `NaN` used to leave the order depending on the input order,
+  and could panic.  `NaN`s compare equal whatever their sign bit, which differs
+  between x86_64 and ARM, and `-0.0` sorts before `0.0`.  #587
 - Fix text snapshots containing `\r\r\n` failing again after being accepted.
   Only one `\r` before a `\n` was removed when normalizing, so the written
   snapshot (with `\r\n`) normalized differently than the value it was written

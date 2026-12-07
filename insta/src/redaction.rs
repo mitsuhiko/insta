@@ -159,32 +159,10 @@ pub fn sorted_redaction() -> Redaction {
 
 fn sort_content(mut value: Content) -> Content {
     match value.resolve_inner_mut() {
-        Content::Seq(ref mut val) => {
-            val.sort_by(|a, b| match (a.as_key(), b.as_key()) {
-                (crate::content::Key::Other, _) | (_, crate::content::Key::Other) => {
-                    a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
-                }
-                (ref a, ref b) => a.cmp(b),
-            });
-        }
-        Content::Map(ref mut val) => {
-            val.sort_by(|a, b| match (a.0.as_key(), b.0.as_key()) {
-                (crate::content::Key::Other, _) | (_, crate::content::Key::Other) => {
-                    a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
-                }
-                (ref a, ref b) => a.cmp(b),
-            });
-        }
+        Content::Seq(ref mut val) => val.sort_by(Content::cmp_for_sort),
+        Content::Map(ref mut val) => val.sort_by(|a, b| a.0.cmp_for_sort(&b.0)),
         Content::Struct(_, ref mut fields) | Content::StructVariant(_, _, _, ref mut fields) => {
-            fields.sort_by(|a, b| match a.0.cmp(b.0) {
-                std::cmp::Ordering::Equal => match (a.1.as_key(), b.1.as_key()) {
-                    (crate::content::Key::Other, _) | (_, crate::content::Key::Other) => {
-                        a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
-                    }
-                    (ref a, ref b) => a.cmp(b),
-                },
-                ord => ord,
-            });
+            fields.sort_by_key(|(name, _)| *name)
         }
         _ => {}
     }

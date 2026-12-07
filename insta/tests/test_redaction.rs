@@ -803,6 +803,8 @@ fn test_sorted_redaction_nan_floats() {
         f64::INFINITY,
         -f64::INFINITY,
         f64::NAN,
+        // `0.0 / 0.0` gives this NaN on x86_64, and `f64::NAN` on ARM.
+        -f64::NAN,
         42.0,
     ];
 
@@ -856,5 +858,37 @@ fn test_sorted_redaction_signed_mixed_width_keys() {
         {
             "." => insta::sorted_redaction()
         }
+    );
+}
+
+/// NaNs of either sign tie with each other, so the next field orders them.
+#[cfg(all(feature = "yaml", feature = "redactions"))]
+#[test]
+fn test_sorted_redaction_nested_nan() {
+    let rows = vec![
+        (f64::NAN, 2),
+        (1.0, 0),
+        (-f64::NAN, 1),
+        (f64::NEG_INFINITY, 3),
+        (f64::NAN, 0),
+    ];
+
+    assert_yaml_snapshot!(
+        &rows,
+        {
+            "." => insta::sorted_redaction()
+        },
+        @"
+    - - -inf
+      - 3
+    - - 1
+      - 0
+    - - NaN
+      - 0
+    - - NaN
+      - 1
+    - - NaN
+      - 2
+    "
     );
 }
