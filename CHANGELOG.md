@@ -6,9 +6,8 @@ All notable changes to insta and cargo-insta are documented here.
 
 - Fix `sorted_redaction()` and `Settings::set_sort_maps` panicking, or keeping
   the input order, when the sorted values hold a `NaN`, a newtype enum variant,
-  or equal numbers of different types.  A `NaN` now sorts after `+inf` and
-  equal to every other `NaN`, whatever its sign bit, and a nested `-0.0` before
-  `0.0`.  Values inside an `Option` or newtype now sort like other nested
+  or equal numbers of different types.  A `NaN` now sorts after `+inf`,
+  whatever its sign bit, and a nested `-0.0` before `0.0`.  Values inside an `Option` or newtype now sort like other nested
   values: after every plain scalar, and by type and enum variant before value,
   so `Left(2)` sorts before `Right(1)`.  #587
 - Fix text snapshots containing `\r\r\n` failing again after being accepted.
