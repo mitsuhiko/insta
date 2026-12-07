@@ -162,7 +162,7 @@ fn sort_content(mut value: Content) -> Content {
         Content::Seq(ref mut val) => val.sort_by(Content::cmp_for_sort),
         Content::Map(ref mut val) => val.sort_by(|a, b| a.0.cmp_for_sort(&b.0)),
         Content::Struct(_, ref mut fields) | Content::StructVariant(_, _, _, ref mut fields) => {
-            fields.sort_by_key(|(name, _)| *name)
+            fields.sort_by(|a, b| a.0.cmp(b.0).then_with(|| a.1.cmp_for_sort(&b.1)))
         }
         _ => {}
     }

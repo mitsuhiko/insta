@@ -5,8 +5,7 @@ use crate::content::Content;
 
 use serde::{ser, Serialize, Serializer};
 
-#[derive(PartialEq, Debug)]
-pub enum Key<'a> {
+enum Key<'a> {
     Bool(bool),
     U64(u64),
     I64(i64),
@@ -33,11 +32,7 @@ impl Key<'_> {
             Key::Other => 9,
         }
     }
-}
 
-impl Eq for Key<'_> {}
-
-impl Ord for Key<'_> {
     fn cmp(&self, other: &Self) -> Ordering {
         let self_discriminant = self.discriminant();
         let other_discriminant = other.discriminant();
@@ -55,12 +50,6 @@ impl Ord for Key<'_> {
             },
             cmp => cmp,
         }
-    }
-}
-
-impl PartialOrd for Key<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
     }
 }
 
@@ -86,8 +75,11 @@ fn cmp_field(a: &(&str, Content), b: &(&str, Content)) -> Ordering {
 }
 
 impl Content {
-    pub(crate) fn as_key(&self) -> Key<'_> {
-        match *self.resolve_inner() {
+    /// Doesn't look inside `Some` or newtypes, because a newtype variant
+    /// serializes with its variant's name, so `Left(1)` and `Right(1)` must
+    /// not compare equal.
+    fn as_key(&self) -> Key<'_> {
+        match *self {
             Content::Bool(val) => Key::Bool(val),
             Content::Char(val) => Key::U64(val as u64),
             Content::U8(val) => Key::U64(val.into()),
@@ -119,7 +111,9 @@ impl Content {
 
     /// The order `sort_maps` and `sorted_redaction` sort by. Scalars compare
     /// by [`Key`], so integers of different widths compare by value; other
-    /// values compare by [`Self::cmp_content`].
+    /// values compare by [`Self::cmp_content`]. Scalars come first in
+    /// `Content`'s declaration order, so `cmp_content` sorts every scalar
+    /// before every other value and the two orders combine into a total one.
     pub(crate) fn cmp_for_sort(&self, other: &Self) -> Ordering {
         match (self.as_key(), other.as_key()) {
             (Key::Other, _) | (_, Key::Other) => self.cmp_content(other),
