@@ -802,7 +802,8 @@ fn test_sorted_redaction_nan_floats() {
         0.0,
         f64::INFINITY,
         -f64::INFINITY,
-        f64::NAN,
+        // `0.0 / 0.0` gives this NaN on x86_64, and `f64::NAN` on ARM.
+        -f64::NAN,
         42.0,
     ];
 
@@ -856,5 +857,64 @@ fn test_sorted_redaction_signed_mixed_width_keys() {
         {
             "." => insta::sorted_redaction()
         }
+    );
+}
+
+/// NaNs of either sign tie with each other, so the next field orders them,
+/// while `-0.0` sorts before `0.0`.
+#[cfg(all(feature = "yaml", feature = "redactions"))]
+#[test]
+fn test_sorted_redaction_nested_nan() {
+    let rows = vec![
+        (f64::NAN, 2),
+        (0.0, 0),
+        (-f64::NAN, 1),
+        (-0.0, 3),
+        (f64::NAN, 0),
+    ];
+
+    assert_yaml_snapshot!(
+        &rows,
+        {
+            "." => insta::sorted_redaction()
+        },
+        @"
+    - - -0
+      - 3
+    - - 0
+      - 0
+    - - NaN
+      - 0
+    - - NaN
+      - 1
+    - - NaN
+      - 2
+    "
+    );
+}
+
+/// Newtype variants sort by variant before value, so equal values in
+/// different variants don't tie.
+#[cfg(all(feature = "yaml", feature = "redactions"))]
+#[test]
+fn test_sorted_redaction_newtype_variants() {
+    #[derive(Serialize)]
+    enum Side {
+        Left(u32),
+        Right(u32),
+    }
+
+    let sides = vec![Side::Right(1), Side::Left(2), Side::Left(1)];
+
+    assert_yaml_snapshot!(
+        &sides,
+        {
+            "." => insta::sorted_redaction()
+        },
+        @"
+    - Left: 1
+    - Left: 2
+    - Right: 1
+    "
     );
 }
