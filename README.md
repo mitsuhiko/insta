@@ -44,6 +44,17 @@ marketplace: [view on marketplace](https://marketplace.visualstudio.com/items?it
 
 ![jump to definition](https://raw.githubusercontent.com/mitsuhiko/insta/master/vscode-insta/images/jump-to-definition.gif)
 
+## Snapshot review on GitHub
+
+GitHub shows `.snap` files as ordinary text in a pull request. To have them collapsed as generated
+files, add this line to the repository's `.gitattributes`:
+
+```gitattributes
+*.snap linguist-generated=true
+```
+
+Use `*.snap -linguist-generated` instead if you want the files to stay expanded for review.
+
 ## Diffing
 
 Insta uses [`similar`](https://github.com/mitsuhiko/similar) for all its diffing
