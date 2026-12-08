@@ -61,9 +61,19 @@ static GLOB_FILTER: Lazy<Vec<GlobMatcher>> = Lazy::new(|| {
         .collect()
 });
 
+/// Returns `true` if the glob pattern contains a parent directory component.
+///
+/// Both separators are checked so that Windows-style patterns are rejected on
+/// every platform.
+fn contains_parent_dir(pattern: &str) -> bool {
+    pattern
+        .split(['/', '\\'])
+        .any(|component| component == "..")
+}
+
 pub fn glob_exec<F: FnMut(&Path)>(workspace_dir: &Path, base: &Path, pattern: &str, mut f: F) {
     // Check if the pattern contains parent directory traversal (../)
-    if pattern.contains("../") || pattern.starts_with("..") {
+    if contains_parent_dir(pattern) {
         panic!("Parent directory traversal is not supported in glob patterns. Use the three-argument form of glob! with an explicit base directory instead.");
     }
 
@@ -243,6 +253,33 @@ mod test {
             assert!(result.is_err(), "{pattern} in {}", base.display());
         }
         assert_eq!(GLOB_STACK.with(|stack| stack.borrow().len()), 0);
+    }
+
+    fn panic_message(err: Box<dyn std::any::Any + Send>) -> String {
+        err.downcast_ref::<String>()
+            .cloned()
+            .or_else(|| err.downcast_ref::<&str>().map(|s| (*s).to_string()))
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn parent_dir_patterns_are_rejected() {
+        let tests_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        for pattern in [
+            "..",
+            "../*.txt",
+            "inputs/..",
+            "..\\inputs",
+            "inputs\\..\\*.txt",
+        ] {
+            let result =
+                std::panic::catch_unwind(|| glob_exec(&tests_dir, &tests_dir, pattern, |_| {}));
+            let message = panic_message(result.expect_err(pattern));
+            assert!(
+                message.contains("Parent directory traversal is not supported"),
+                "unexpected panic for {pattern:?}: {message}"
+            );
+        }
     }
 
     #[test]
