@@ -168,6 +168,37 @@ fn test_char_and_bool_keyed_map_json() {
     "#);
 }
 
+#[cfg(feature = "json")]
+#[test]
+fn test_f32_keyed_map_json() {
+    use serde::ser::{SerializeMap, Serializer};
+    use serde::Serialize;
+
+    // f32 does not implement Ord/Hash, so serialize a map with f32 keys
+    // through a small Serialize impl instead of a BTreeMap.
+    struct F32Map(Vec<(f32, i32)>);
+    impl Serialize for F32Map {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            let mut map = serializer.serialize_map(Some(self.0.len()))?;
+            for (k, v) in &self.0 {
+                map.serialize_entry(k, v)?;
+            }
+            map.end()
+        }
+    }
+
+    assert_json_snapshot!(
+        F32Map(vec![(0.1f32, 1), (1.5f32, 2), (2.0f32, 3)]),
+        @r#"
+    {
+      "0.1": 1,
+      "1.5": 2,
+      "2.0": 3
+    }
+    "#
+    );
+}
+
 #[cfg(feature = "yaml")]
 #[test]
 fn insta_sort_order() {

@@ -42,6 +42,11 @@ All notable changes to insta and cargo-insta are documented here.
 - Fix JSON serialization of maps keyed by `char`, `bool` or finite float
   values, which panicked with "cannot serialize maps without string keys to
   JSON".  The keys are now written as strings, as `serde_json` does.
+- Fix JSON serialization of maps keyed by `f32` values, which were written
+  with `f64` precision: `0.1f32` came out as `"0.10000000149011612"`
+  instead of `"0.1"`, unlike `serde_json` and unlike `f32` values.  `f32`
+  keys are now formatted with `f32` precision; non-finite float keys still
+  panic, as `serde_json` also rejects them.
 - Fix JSON serialization of maps keyed by `u64` values above `i64::MAX` or
   `u128` values above `i128::MAX`, which were written as negative numbers.
 - Show both assertions' descriptions and info when snapshots disagree inside
