@@ -174,7 +174,12 @@ impl Serializer {
                         self.write_escaped_str(&num.to_string());
                     } else if let Some(num) = real_key.as_f64().filter(|num| num.is_finite()) {
                         self.write_char('"');
-                        self.write_float(num, true);
+                        // `num` is widened, which would write `0.1f32` as `0.10000000149011612`
+                        if let Content::F32(num) = real_key {
+                            self.write_float(num, true);
+                        } else {
+                            self.write_float(num, true);
+                        }
                         self.write_char('"');
                     } else {
                         panic!("cannot serialize maps without string keys to JSON");
@@ -426,7 +431,7 @@ fn test_to_string_char_bool_float_keys() {
         (Content::from(false), Content::from(3)),
         (Content::from(true), Content::from(4)),
         (Content::from(1.5f64), Content::from(5)),
-        (Content::from(2.0f32), Content::from(6)),
+        (Content::from(0.1f32), Content::from(6)),
     ]);
     let json = to_string_pretty(&content);
     crate::assert_snapshot!(&json, @r#"
@@ -436,7 +441,7 @@ fn test_to_string_char_bool_float_keys() {
       "false": 3,
       "true": 4,
       "1.5": 5,
-      "2.0": 6
+      "0.1": 6
     }
     "#);
 }
