@@ -335,6 +335,98 @@ fn test_virtual_manifest_single_crate() {
     "     );
 }
 
+/// Check that `--exclude` leaves the snapshots of excluded packages alone.
+#[test]
+fn test_virtual_manifest_exclude() {
+    let test_project =
+        workspace_with_virtual_manifest("virtual-manifest-exclude".to_string()).create_project();
+
+    let output = test_project
+        .insta_cmd()
+        .args(["test", "--accept", "--workspace"])
+        .output()
+        .unwrap();
+    assert!(&output.status.success());
+
+    let snapshots = test_project.workspace_dir.join("member-1/src/snapshots");
+    let excluded = snapshots.join("virtual_manifest_exclude_member_1__member_1.snap");
+    let pending = snapshots.join("virtual_manifest_exclude_member_1__member_1.snap.new");
+    let unreferenced = test_project
+        .workspace_dir
+        .join("member-2/src/snapshots/virtual_manifest_exclude_member_2__unused.snap");
+
+    for spec in [
+        "virtual-manifest-exclude-member-1",
+        "virtual-manifest-exclude-member-1@0.1",
+        "*-member-1",
+    ] {
+        fs::copy(&excluded, &unreferenced).unwrap();
+        let output = test_project
+            .insta_cmd()
+            .args([
+                "test",
+                "--workspace",
+                "--exclude",
+                spec,
+                "--unreferenced=delete",
+            ])
+            .output()
+            .unwrap();
+        assert!(&output.status.success());
+        assert!(excluded.exists(), "`--exclude {spec}` deleted a snapshot");
+        assert!(!unreferenced.exists());
+    }
+
+    let output = test_project
+        .insta_cmd()
+        .args([
+            "test",
+            "--workspace",
+            "--exclude",
+            "virtual-manifest-exclude-member-1",
+            "--unreferenced=reject",
+        ])
+        .output()
+        .unwrap();
+    assert!(&output.status.success());
+
+    // Pending snapshots of excluded packages aren't accepted either
+    fs::copy(&excluded, &pending).unwrap();
+    let output = test_project
+        .insta_cmd()
+        .args([
+            "test",
+            "--accept",
+            "--workspace",
+            "--exclude",
+            "virtual-manifest-exclude-member-1",
+        ])
+        .output()
+        .unwrap();
+    assert!(&output.status.success());
+    assert!(pending.exists());
+}
+
+/// Check that `-p` finds pending snapshots when passed a glob or a version.
+#[test]
+fn test_virtual_manifest_package_spec() {
+    let test_project =
+        workspace_with_virtual_manifest("virtual-manifest-spec".to_string()).create_project();
+
+    for spec in ["*-member-1", "virtual-manifest-spec-member-1@0.1.0"] {
+        let output = test_project
+            .insta_cmd()
+            .args(["test", "--color=never", "-p", spec])
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap();
+
+        assert!(!&output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("info: 1 snapshot to review"), "{stderr}");
+    }
+}
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

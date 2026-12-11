@@ -70,6 +70,11 @@ All notable changes to insta and cargo-insta are documented here.
   character such as `\r` and a `"`. The escaped literal was written with `#`
   delimiters but without the `r` prefix (`@#"a\r\"b\""#`), which does not
   compile. #963 (@kevincommits)
+- Fix `cargo insta test --exclude` still processing the snapshots of excluded
+  packages. `--unreferenced=delete` deleted them, `--unreferenced=reject`
+  failed, and `--accept` accepted their pending snapshots. `-p` with a glob or
+  `name@version` now also finds the pending snapshots of the packages it
+  matches.
 
 ## 1.49.0
 
