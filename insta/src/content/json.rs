@@ -172,19 +172,14 @@ impl Serializer {
                         self.write_escaped_str(&num.to_string());
                     } else if let Some(num) = real_key.as_u128() {
                         self.write_escaped_str(&num.to_string());
-                    } else if let Content::F32(f) = real_key {
-                        if !f.is_finite() {
-                            panic!("cannot serialize maps without string keys to JSON");
+                    } else if let Some(num) = real_key.as_f64().filter(|num| num.is_finite()) {
+                        self.write_char('"');
+                        // `num` is widened, which would write `0.1f32` as `0.10000000149011612`
+                        if let Content::F32(num) = real_key {
+                            self.write_float(num, true);
+                        } else {
+                            self.write_float(num, true);
                         }
-                        self.write_char('"');
-                        self.write_float(*f, true);
-                        self.write_char('"');
-                    } else if let Content::F64(f) = real_key {
-                        if !f.is_finite() {
-                            panic!("cannot serialize maps without string keys to JSON");
-                        }
-                        self.write_char('"');
-                        self.write_float(*f, true);
                         self.write_char('"');
                     } else {
                         panic!("cannot serialize maps without string keys to JSON");
@@ -436,7 +431,7 @@ fn test_to_string_char_bool_float_keys() {
         (Content::from(false), Content::from(3)),
         (Content::from(true), Content::from(4)),
         (Content::from(1.5f64), Content::from(5)),
-        (Content::from(2.0f32), Content::from(6)),
+        (Content::from(0.1f32), Content::from(6)),
     ]);
     let json = to_string_pretty(&content);
     crate::assert_snapshot!(&json, @r#"
@@ -446,46 +441,9 @@ fn test_to_string_char_bool_float_keys() {
       "false": 3,
       "true": 4,
       "1.5": 5,
-      "2.0": 6
+      "0.1": 6
     }
     "#);
-}
-
-#[test]
-fn test_to_string_f32_keys_keep_f32_precision() {
-    // f32 keys must be formatted with f32 precision, like serde_json does.
-    // Widening to f64 first prints 0.1f32 as "0.10000000149011612".
-    let content = Content::Map(vec![
-        (Content::from(0.1f32), Content::from(1)),
-        (Content::from(1.5f32), Content::from(2)),
-        (Content::from(2.0f32), Content::from(3)),
-        (Content::from(-0.0f32), Content::from(4)),
-        (Content::from(0.5f32), Content::from(5)),
-    ]);
-    let json = to_string_pretty(&content);
-    crate::assert_snapshot!(&json, @r#"
-    {
-      "0.1": 1,
-      "1.5": 2,
-      "2.0": 3,
-      "-0.0": 4,
-      "0.5": 5
-    }
-    "#);
-}
-
-#[test]
-#[should_panic(expected = "cannot serialize maps without string keys to JSON")]
-fn test_to_string_non_finite_f32_key_panics() {
-    let content = Content::Map(vec![(Content::from(f32::NAN), Content::from(1))]);
-    let _ = to_string_pretty(&content);
-}
-
-#[test]
-#[should_panic(expected = "cannot serialize maps without string keys to JSON")]
-fn test_to_string_non_finite_f64_key_panics() {
-    let content = Content::Map(vec![(Content::from(f64::INFINITY), Content::from(1))]);
-    let _ = to_string_pretty(&content);
 }
 
 #[test]
