@@ -22,6 +22,8 @@ struct InlineSnapshot {
 pub(crate) struct FilePatcher {
     filename: PathBuf,
     lines: Vec<String>,
+    /// Line ending of the original file, reused when saving.
+    newline: &'static str,
     source: syn::File,
     inline_snapshots: Vec<InlineSnapshot>,
 }
@@ -45,6 +47,7 @@ impl FilePatcher {
             filename,
             source,
             lines,
+            newline: detect_newline(&contents),
             inline_snapshots: vec![],
         })
     }
@@ -57,7 +60,7 @@ impl FilePatcher {
             .tempfile_in(self.filename.parent().ok_or("Parent directory not found")?)?;
 
         for line in &self.lines {
-            writeln!(temp_file, "{line}")?;
+            write!(temp_file, "{line}{}", self.newline)?;
         }
 
         temp_file.flush()?;
@@ -346,6 +349,14 @@ fn leading_whitespace(line: &str) -> String {
     line.chars().take_while(|c| c.is_whitespace()).collect()
 }
 
+/// Returns the line ending used by the first line of `contents`.
+fn detect_newline(contents: &str) -> &'static str {
+    match contents.find('\n') {
+        Some(pos) if contents[..pos].ends_with('\r') => "\r\n",
+        _ => "\n",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use insta::assert_debug_snapshot;
@@ -369,6 +380,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -411,6 +423,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -451,6 +464,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -497,6 +511,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -523,6 +538,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -548,6 +564,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -569,6 +586,7 @@ assert_snapshot!("test", @"test");
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -593,6 +611,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -621,6 +640,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -644,6 +664,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -667,6 +688,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -692,6 +714,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -714,6 +737,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };
@@ -742,6 +766,7 @@ fn test_function() {
         let file_patcher = FilePatcher {
             filename: PathBuf::new(),
             lines: content.lines().map(String::from).collect(),
+            newline: "\n",
             source: syn::parse_file(content).unwrap(),
             inline_snapshots: vec![],
         };

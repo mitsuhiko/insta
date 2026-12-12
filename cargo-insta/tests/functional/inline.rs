@@ -899,3 +899,31 @@ review:
         );
     }
 }
+
+#[test]
+fn test_inline_snapshot_keeps_crlf_line_endings() {
+    let test_project = TestFiles::new()
+        .add_cargo_toml("test_inline_crlf")
+        .add_file(
+            "src/lib.rs",
+            "#[test]\r\nfn test_crlf() {\r\n    insta::assert_snapshot!(\"hello\\nworld\", @\"\");\r\n}\r\n"
+                .to_string(),
+        )
+        .create_project();
+
+    let output = test_project
+        .insta_cmd()
+        .args(["test", "--accept"])
+        .output()
+        .unwrap();
+    assert!(&output.status.success());
+
+    let source = std::fs::read_to_string(test_project.workspace_dir.join("src/lib.rs")).unwrap();
+    assert_eq!(
+        source,
+        "#[test]\r\nfn test_crlf() {\r\n    insta::assert_snapshot!(\"hello\\nworld\", @\"\r\n    hello\r\n    world\r\n    \");\r\n}\r\n"
+    );
+
+    let output = test_project.insta_cmd().args(["test"]).output().unwrap();
+    assert!(&output.status.success());
+}

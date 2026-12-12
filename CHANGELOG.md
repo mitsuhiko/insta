@@ -4,6 +4,9 @@ All notable changes to insta and cargo-insta are documented here.
 
 ## Unreleased
 
+- Keep the line endings of a source file when `cargo insta` writes inline
+  snapshots into it.  Files with `\r\n` line endings were rewritten with `\n`
+  on every line, not only the updated snapshot.
 - Fix `sorted_redaction()` and `Settings::set_sort_maps` panicking, or keeping
   the input order, when the sorted values hold a `NaN`, a newtype enum variant,
   or equal numbers of different types.  A `NaN` now sorts after `+inf`,
