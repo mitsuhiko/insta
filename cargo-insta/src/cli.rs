@@ -1,6 +1,7 @@
 use std::borrow::{Borrow, Cow};
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::ffi::OsStr;
+use std::path::{Component, Path, PathBuf};
 use std::{collections::HashSet, fmt};
 use std::{env, fs};
 use std::{io, process};
@@ -303,6 +304,11 @@ struct PendingSnapshotsCommand {
 struct ShowCommand {
     #[command(flatten)]
     target_args: TargetArgs,
+    /// Show the pending changes for a file snapshot (`.snap` or `.snap.new`).
+    ///
+    /// If `INSTA_PENDING_DIR` is set, look for pending changes only there.
+    #[arg(long)]
+    diff: bool,
     /// The path to the snapshot file.
     path: PathBuf,
 }
@@ -499,12 +505,9 @@ fn matches_package_spec(package: &Package, spec: &str) -> bool {
         || Glob::new(spec).map_or(false, |glob| glob.compile_matcher().is_match(&package.name))
 }
 
-fn handle_target_args<'a>(
-    target_args: &'a TargetArgs,
-    // Empty if none are selected, implying cargo default
-    packages: &'a [String],
-    exclude: &[String],
-) -> Result<LocationInfo<'a>, Box<dyn Error>> {
+fn metadata_command(
+    target_args: &TargetArgs,
+) -> Result<cargo_metadata::MetadataCommand, Box<dyn Error>> {
     let mut cmd = cargo_metadata::MetadataCommand::new();
 
     match (
@@ -525,6 +528,16 @@ fn handle_target_args<'a>(
         (None, None) => {}
     };
 
+    Ok(cmd)
+}
+
+fn handle_target_args<'a>(
+    target_args: &'a TargetArgs,
+    // Empty if none are selected, implying cargo default
+    packages: &'a [String],
+    exclude: &[String],
+) -> Result<LocationInfo<'a>, Box<dyn Error>> {
+    let cmd = metadata_command(target_args)?;
     let metadata = cmd
         .exec()
         .map_err(|e| format!("failed to load cargo metadata: {e}. Command details: {cmd:?}"))?;
@@ -1531,7 +1544,78 @@ fn get_cargo_nextest_command() -> std::process::Command {
     }
 }
 
+/// Map either spelling of a snapshot to the same workspace-relative path.
+fn diff_paths(workspace: &Path, path: &Path) -> Result<(PathBuf, PathBuf), Box<dyn Error>> {
+    let cwd = env::current_dir()?;
+    // Resolve `..` before switching roots. The pending tree need not contain
+    // the caller's subdirectory, and the accepted file may not exist yet.
+    let absolute = |path: &Path| {
+        let mut result = PathBuf::new();
+        for part in cwd.join(path).components() {
+            if part == Component::ParentDir {
+                result.pop();
+            } else {
+                result.push(part);
+            }
+        }
+        result
+    };
+    let path = absolute(path);
+    let pending_root = absolute(get_pending_dir().as_deref().unwrap_or(workspace));
+    let is_pending = path.extension() == Some(OsStr::new("new"));
+
+    // Either root can contain the other. For .snap.new, the most specific
+    // matching root leaves the shortest relative path. Always read the new
+    // file under the pending root, even if an adjacent copy exists.
+    let mut relative = if is_pending {
+        [workspace, pending_root.as_path()]
+            .into_iter()
+            .filter_map(|root| strip_prefix_with_fallback(&path, root))
+            .min_by_key(|relative| relative.components().count())
+    } else {
+        strip_prefix_with_fallback(&path, workspace)
+    }
+    .ok_or_else(|| format!("snapshot is outside the workspace: {}", path.display()))?;
+    if is_pending {
+        relative.set_extension("");
+    }
+    if relative.extension() != Some(OsStr::new("snap")) {
+        return Err(err_msg("expected a .snap or .snap.new file for --diff"));
+    }
+
+    Ok((
+        workspace.join(&relative),
+        pending_root.join(relative).with_extension("snap.new"),
+    ))
+}
+
 fn show_cmd(cmd: ShowCommand) -> Result<(), Box<dyn Error>> {
+    if cmd.diff {
+        // Only the workspace root is needed. Resolving dependencies can write Cargo.lock.
+        let metadata = metadata_command(&cmd.target_args)?.no_deps().exec()?;
+        let root = metadata.workspace_root.as_std_path();
+        let (target, pending) = diff_paths(root, &cmd.path)?;
+        if !pending.try_exists()? {
+            return Err(err_msg(format!(
+                "no pending snapshot at {}",
+                pending.display()
+            )));
+        }
+        let new = Snapshot::from_file(&pending)?;
+        let old = if target.try_exists()? {
+            Some(Snapshot::from_file(&target)?)
+        } else {
+            None
+        };
+        let mut printer = SnapshotPrinter::new(root, old.as_ref(), &new);
+        printer.set_snapshot_file(Some(&target));
+        printer.set_pending_snapshot_file(&pending);
+        printer.set_show_info(true);
+        printer.set_show_diff(true);
+        printer.print();
+        return Ok(());
+    }
+
     let loc = handle_target_args(&cmd.target_args, &[], &[])?;
     let snapshot = Snapshot::from_file(&cmd.path)?;
     let mut printer = SnapshotPrinter::new(&loc.workspace_root, None, &snapshot);

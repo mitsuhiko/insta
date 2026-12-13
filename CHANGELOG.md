@@ -75,6 +75,9 @@ All notable changes to insta and cargo-insta are documented here.
   failed, and `--accept` accepted their pending snapshots. `-p` with a glob or
   `name@version` now also finds the pending snapshots of the packages it
   matches.
+- Add `cargo insta show --diff <path>` to see the pending changes for a single
+  file snapshot without starting an interactive review. Pass either the
+  `.snap` or the `.snap.new` path. #886
 
 ## 1.49.0
 

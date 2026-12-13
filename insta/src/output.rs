@@ -21,6 +21,7 @@ pub struct SnapshotPrinter<'a> {
     title: Option<&'a str>,
     line: Option<u32>,
     snapshot_file: Option<&'a Path>,
+    pending_snapshot_file: Option<&'a Path>,
 }
 
 impl<'a> SnapshotPrinter<'a> {
@@ -41,6 +42,7 @@ impl<'a> SnapshotPrinter<'a> {
             title: None,
             line: None,
             snapshot_file: None,
+            pending_snapshot_file: None,
         }
     }
 
@@ -72,6 +74,12 @@ impl<'a> SnapshotPrinter<'a> {
 
     pub fn set_snapshot_file(&mut self, file: Option<&'a Path>) {
         self.snapshot_file = file;
+    }
+
+    /// Use the actual pending path for binary links when it lives in a separate tree.
+    #[cfg(feature = "_cargo_insta_internal")]
+    pub fn set_pending_snapshot_file(&mut self, file: &'a Path) {
+        self.pending_snapshot_file = Some(file);
     }
 
     pub fn print(&self) {
@@ -194,19 +202,16 @@ impl<'a> SnapshotPrinter<'a> {
         }
 
         if self.new_snapshot.contents().is_binary() {
+            let pending = self
+                .pending_snapshot_file
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| self.snapshot_file.unwrap().with_extension("snap.new"));
             println!(
                 "{}",
                 style(format_args!(
                     "+{}: {}",
                     self.new_snapshot_hint,
-                    encode_file_link_escape(
-                        &self
-                            .new_snapshot
-                            .build_binary_path(
-                                self.snapshot_file.unwrap().with_extension("snap.new")
-                            )
-                            .unwrap()
-                    ),
+                    encode_file_link_escape(&self.new_snapshot.build_binary_path(pending).unwrap()),
                 ))
                 .green()
             );
