@@ -389,7 +389,9 @@ fn need_quotes(string: &str) -> bool {
         ]
         .contains(&string)
         || string.starts_with('.')
+        || string.starts_with("+.")
         || string.starts_with("0x")
+        || string.starts_with("0o")
         || string.parse::<i64>().is_ok()
         || string.parse::<f64>().is_ok()
 }
@@ -466,6 +468,26 @@ products:
         };
         let doc_new = &docs_new[0];
         assert_eq!(doc, doc_new);
+    }
+
+    #[test]
+    fn test_emit_quotes_strings_that_parse_as_numbers() {
+        // Plain scalars the loader resolves to a number, such as an octal integer or a signed
+        // infinity, have to be quoted so that the string survives a round trip.
+        for s in [
+            "0o17", "0x1F", "+.inf", "+.Inf", "+.INF", "-.inf", ".inf", "+5", "1e3",
+        ] {
+            for doc in [
+                Yaml::Hash(vec![(Yaml::String("k".into()), Yaml::String(s.into()))]),
+                Yaml::Array(vec![Yaml::String(s.into())]),
+                Yaml::Hash(vec![(Yaml::String(s.into()), Yaml::Integer(1))]),
+            ] {
+                let mut writer = String::new();
+                YamlEmitter::new(&mut writer).dump(&doc).unwrap();
+                assert!(writer.contains(&format!("{s:?}")), "not quoted: {writer}");
+                assert_eq!(YamlLoader::load_from_str(&writer).unwrap()[0], doc);
+            }
+        }
     }
 
     #[test]

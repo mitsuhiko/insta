@@ -75,6 +75,9 @@ All notable changes to insta and cargo-insta are documented here.
   failed, and `--accept` accepted their pending snapshots. `-p` with a glob or
   `name@version` now also finds the pending snapshots of the packages it
   matches.
+- Fix YAML serialization of strings such as `0o17` and `+.inf`, which were
+  written without quotes even though they read back as an octal integer and an
+  infinity.  They are now quoted, like `0x1F` and `.inf` already were.
 
 ## 1.49.0
 
