@@ -3,7 +3,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 
-use insta::{allow_duplicates, allow_duplicates_async, assert_debug_snapshot};
+use insta::{allow_duplicates, assert_debug_snapshot};
 
 #[cfg(feature = "filters")]
 #[test]
@@ -121,11 +121,27 @@ impl Future for YieldNow {
 
 #[test]
 fn test_async_duplicates_passes() {
-    block_on(allow_duplicates_async! {
-        for x in (0..10).step_by(2) {
-            YieldNow(false).await;
-            let is_even = x % 2 == 0;
-            assert_debug_snapshot!(is_even, @"true");
+    block_on(allow_duplicates! {
+        async {
+            for x in (0..10).step_by(2) {
+                YieldNow(false).await;
+                let is_even = x % 2 == 0;
+                assert_debug_snapshot!(is_even, @"true");
+            }
+        }
+    });
+}
+
+#[test]
+fn test_async_move_duplicates_passes() {
+    let values = vec![0, 2, 4, 6, 8];
+    block_on(allow_duplicates! {
+        async move {
+            for x in values {
+                YieldNow(false).await;
+                let is_even = x % 2 == 0;
+                assert_debug_snapshot!(is_even, @"true");
+            }
         }
     });
 }
@@ -133,11 +149,13 @@ fn test_async_duplicates_passes() {
 #[test]
 #[should_panic = "Result does not match previous snapshot in allow-duplicates block"]
 fn test_async_duplicates_assertion_failed() {
-    block_on(allow_duplicates_async! {
-        for x in (0..10).step_by(3) {
-            YieldNow(false).await;
-            let is_even = x % 2 == 0;
-            assert_debug_snapshot!(is_even, @"true");
+    block_on(allow_duplicates! {
+        async {
+            for x in (0..10).step_by(3) {
+                YieldNow(false).await;
+                let is_even = x % 2 == 0;
+                assert_debug_snapshot!(is_even, @"true");
+            }
         }
     });
 }
