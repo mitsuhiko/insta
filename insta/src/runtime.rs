@@ -212,10 +212,10 @@ fn is_merged_doctest(function_name: &str) -> bool {
     let mut parts = function_name.split("::");
     parts
         .next()
-        .map_or(false, |krate| krate.starts_with("doctest_bundle_"))
+        .is_some_and(|krate| krate.starts_with("doctest_bundle_"))
         && parts
             .next()
-            .map_or(false, |module| module.starts_with("__doctest_"))
+            .is_some_and(|module| module.starts_with("__doctest_"))
 }
 
 fn detect_snapshot_name(function_name: &str, module_path: &str) -> Result<String, &'static str> {
@@ -592,7 +592,7 @@ impl<'a> SnapshotAssertionContext<'a> {
         let unseen = self
             .snapshot_file
             .as_ref()
-            .map_or(false, |x| fs::metadata(x).is_ok());
+            .is_some_and(|x| fs::metadata(x).is_ok());
         let should_print = self.tool_config.output_behavior() != OutputBehavior::Nothing;
         let snapshot_update = snapshot_update_behavior(&self.tool_config, unseen);
 

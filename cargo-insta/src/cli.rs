@@ -496,7 +496,7 @@ fn matches_package_spec(package: &Package, spec: &str) -> bool {
             && format!("{}.", package.version).starts_with(&format!("{version}."));
     }
     package.name == spec
-        || Glob::new(spec).map_or(false, |glob| glob.compile_matcher().is_match(&package.name))
+        || Glob::new(spec).is_ok_and(|glob| glob.compile_matcher().is_match(&package.name))
 }
 
 fn handle_target_args<'a>(

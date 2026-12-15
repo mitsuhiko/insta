@@ -11,7 +11,7 @@ keywords = ["snapshot", "testing", "jest"]
 categories = ["development-tools::cargo-plugins"]
 edition = "2021"
 readme = "README.md"
-rust-version = "1.66.0"
+rust-version = "1.85.0"
 
 [dependencies]
 insta = { version = "=1.49.0", path = "../insta", features = [
