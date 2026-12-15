@@ -444,7 +444,6 @@ dependencies = [
  "console 0.16.8",
  "csv",
  "globset",
- "once_cell",
  "pest",
  "pest_derive",
  "regex",

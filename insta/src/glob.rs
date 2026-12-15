@@ -1,9 +1,9 @@
 use std::cell::RefCell;
 use std::env;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use globset::{GlobBuilder, GlobMatcher};
-use once_cell::sync::Lazy;
 use walkdir::WalkDir;
 
 use crate::env::get_tool_config;
@@ -46,7 +46,7 @@ impl Drop for GlobStackEntry {
     }
 }
 
-static GLOB_FILTER: Lazy<Vec<GlobMatcher>> = Lazy::new(|| {
+static GLOB_FILTER: LazyLock<Vec<GlobMatcher>> = LazyLock::new(|| {
     env::var("INSTA_GLOB_FILTER")
         .unwrap_or_default()
         .split(';')

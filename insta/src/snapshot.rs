@@ -3,7 +3,6 @@ use crate::{
     elog,
     utils::style,
 };
-use once_cell::sync::Lazy;
 use std::env;
 use std::error::Error;
 use std::fmt;
@@ -11,10 +10,11 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{borrow::Cow, iter::once};
 
-static RUN_ID: Lazy<String> = Lazy::new(|| {
+static RUN_ID: LazyLock<String> = LazyLock::new(|| {
     if let Ok(run_id) = env::var("NEXTEST_RUN_ID") {
         run_id
     } else {

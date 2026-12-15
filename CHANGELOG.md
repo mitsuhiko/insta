@@ -5,6 +5,7 @@ All notable changes to insta and cargo-insta are documented here.
 ## Unreleased
 
 - Bump the minimum supported Rust version to 1.85. #977
+- insta no longer depends on `once_cell`; it uses `std::sync::LazyLock`. #977
 - Fix `sorted_redaction()` and `Settings::set_sort_maps` panicking, or keeping
   the input order, when the sorted values hold a `NaN`, a newtype enum variant,
   or equal numbers of different types.  A `NaN` now sorts after `+inf`,

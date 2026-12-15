@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::{env, fmt, fs};
 
 use crate::utils::is_ci;
@@ -10,12 +10,10 @@ use crate::{
     elog,
 };
 
-use once_cell::sync::Lazy;
-
-static WORKSPACES: Lazy<Mutex<BTreeMap<String, Arc<PathBuf>>>> =
-    Lazy::new(|| Mutex::new(BTreeMap::new()));
-static TOOL_CONFIGS: Lazy<Mutex<BTreeMap<PathBuf, Arc<ToolConfig>>>> =
-    Lazy::new(|| Mutex::new(BTreeMap::new()));
+static WORKSPACES: LazyLock<Mutex<BTreeMap<String, Arc<PathBuf>>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static TOOL_CONFIGS: LazyLock<Mutex<BTreeMap<PathBuf, Arc<ToolConfig>>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 pub fn get_tool_config(workspace_dir: &Path) -> Arc<ToolConfig> {
     TOOL_CONFIGS

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::rc::Rc;
 use std::str;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::task::{Context, Poll};
 use std::{borrow::Cow, env};
 
@@ -27,13 +27,12 @@ use crate::{
     snapshot::TextSnapshotKind,
 };
 
-use once_cell::sync::Lazy;
-
-static TEST_NAME_COUNTERS: Lazy<Mutex<BTreeMap<String, usize>>> =
-    Lazy::new(|| Mutex::new(BTreeMap::new()));
-static TEST_NAME_CLASH_DETECTION: Lazy<Mutex<BTreeMap<String, bool>>> =
-    Lazy::new(|| Mutex::new(BTreeMap::new()));
-static INLINE_DUPLICATES: Lazy<Mutex<BTreeSet<String>>> = Lazy::new(|| Mutex::new(BTreeSet::new()));
+static TEST_NAME_COUNTERS: LazyLock<Mutex<BTreeMap<String, usize>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static TEST_NAME_CLASH_DETECTION: LazyLock<Mutex<BTreeMap<String, bool>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+static INLINE_DUPLICATES: LazyLock<Mutex<BTreeSet<String>>> =
+    LazyLock::new(|| Mutex::new(BTreeSet::new()));
 
 thread_local! {
     static RECORDED_DUPLICATES: RefCell<Vec<BTreeMap<String, Snapshot>>> = RefCell::default()
