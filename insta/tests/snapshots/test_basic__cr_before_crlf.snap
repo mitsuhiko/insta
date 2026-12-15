@@ -1,0 +1,7 @@
+---
+source: insta/tests/test_basic.rs
+expression: "\"foo\\r\\r\\nbar\\r\\r\\nbaz\""
+---
+foo
+bar
+baz

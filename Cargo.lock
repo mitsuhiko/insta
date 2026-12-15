@@ -74,6 +74,7 @@ dependencies = [
  "cargo_metadata",
  "clap",
  "console 0.16.0",
+ "globset",
  "ignore",
  "insta",
  "itertools",

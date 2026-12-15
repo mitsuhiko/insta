@@ -4,6 +4,16 @@ All notable changes to insta and cargo-insta are documented here.
 
 ## Unreleased
 
+- Fix `sorted_redaction()` and `Settings::set_sort_maps` panicking, or keeping
+  the input order, when the sorted values hold a `NaN`, a newtype enum variant,
+  or equal numbers of different types.  A `NaN` now sorts after `+inf`,
+  whatever its sign bit, and a nested `-0.0` before `0.0`.  Values inside an `Option` or newtype now sort like other nested
+  values: after every plain scalar, and by type and enum variant before value,
+  so `Left(2)` sorts before `Right(1)`.  #587
+- Fix text snapshots containing `\r\r\n` failing again after being accepted.
+  Only one `\r` before a `\n` was removed when normalizing, so the written
+  snapshot (with `\r\n`) normalized differently than the value it was written
+  for.  All `\r` before a `\n` are now removed.
 - Recognize edition 2024 merged doctests as doctests.  `cargo insta test`
   again warns that inline snapshots in doctests can't be updated, instead of
   silently passing, and file snapshots in merged doctests now fail with a
@@ -29,6 +39,9 @@ All notable changes to insta and cargo-insta are documented here.
   the files gives a clear message instead of an `unwrap` panic. A missing
   base directory or a walk error also no longer leaves `glob!` state behind,
   which made later snapshot failures in the same test binary pass. #398
+- Fix JSON serialization of maps keyed by `char`, `bool` or finite float
+  values, which panicked with "cannot serialize maps without string keys to
+  JSON".  The keys are now written as strings, as `serde_json` does.
 - Fix JSON serialization of maps keyed by `u64` values above `i64::MAX` or
   `u128` values above `i128::MAX`, which were written as negative numbers.
 - Show both assertions' descriptions and info when snapshots disagree inside
@@ -53,6 +66,15 @@ All notable changes to insta and cargo-insta are documented here.
 - `sorted_redaction()` now runs after all other redactions, so the sorted
   order no longer depends on values that another redaction replaces, whatever
   order the redactions are listed in. #683
+- Fix accepting an inline snapshot whose value contains both a control
+  character such as `\r` and a `"`. The escaped literal was written with `#`
+  delimiters but without the `r` prefix (`@#"a\r\"b\""#`), which does not
+  compile. #963 (@kevincommits)
+- Fix `cargo insta test --exclude` still processing the snapshots of excluded
+  packages. `--unreferenced=delete` deleted them, `--unreferenced=reject`
+  failed, and `--accept` accepted their pending snapshots. `-p` with a glob or
+  `name@version` now also finds the pending snapshots of the packages it
+  matches.
 - Add `allow_duplicates_async!`, which works like `allow_duplicates!` for
   async code. It returns a future that allows duplicate assertions across
   `.await` points. #369

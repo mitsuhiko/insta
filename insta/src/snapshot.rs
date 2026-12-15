@@ -766,7 +766,14 @@ impl TextSnapshotContents {
         // \r in snapshot content is more likely to be data (terminal control
         // codes, binary output) than a line ending. If this assumption proves
         // wrong, we could add: .replace('\r', "\n")
-        out.replace("\r\n", "\n")
+        //
+        // All `\r` before a `\n` are removed, not only one. Otherwise `\r\r\n`
+        // would become `\r\n`, which turns into `\n` when the stored snapshot
+        // is normalized on the next run, so the snapshot would never match.
+        out.split('\n')
+            .map(|line| line.trim_end_matches('\r'))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// Returns the string literal, including `#` delimiters, to insert into a
@@ -787,74 +794,56 @@ impl TextSnapshotContents {
     #[doc(hidden)]
     pub fn to_inline_indented(&self, indentation: &str, closing_indentation: &str) -> String {
         let contents = self.normalize();
-        let mut out = String::new();
+        let is_multiline = contents.contains('\n');
 
-        let needs_escaping = Self::needs_escaped_format(&contents);
-
-        // We prefer raw strings for strings containing a quote or an escape
-        // character, as these would require escaping in regular strings.
-        // We can't use raw strings for control characters that need escaping.
-        // We don't use raw strings just for newlines, as they can appear
-        // literally in regular strings (avoids clippy::needless_raw_strings).
-        if !needs_escaping && contents.contains(['\\', '"']) {
-            out.push('r');
-        }
-
-        let delimiter = "#".repeat(required_hashes(&contents));
-
-        out.push_str(&delimiter);
+        // Reading a multiline literal back strips `min_indentation`. If every
+        // non-empty line of `contents` is still indented (because the original
+        // value's least indented lines were whitespace-only and became empty),
+        // reparsing would strip that extra indentation too. Prefixing every
+        // line — empty ones included — gives reparsing a shared anchor to strip.
+        let anchor_empty_lines = is_multiline && !min_indentation(&contents).is_empty();
 
         // If escaping is needed, use Rust's Debug formatting for escape sequences.
         // We don't attempt block mode for these (though not impossible to do so).
-        if needs_escaping {
-            out.push_str(format!("{contents:?}").as_str());
-        } else {
-            out.push('"');
-            // if we have more than one line we want to change into the block
-            // representation mode
-            if contents.contains('\n') {
-                // Reading the literal back strips the smallest indentation of
-                // its non-empty lines. Normally that is `indentation`, but if
-                // every non-empty line of `contents` is itself indented (the
-                // value's least indented lines were whitespace-only, and
-                // normalization made them empty), that extra indentation would
-                // be stripped too and the accepted snapshot would not match.
-                // In that case, write the empty lines with the indentation as
-                // well, so they mark how much to strip.
-                let indent_empty_lines = !min_indentation(&contents).is_empty();
-                let (indentation, closing_indentation) =
-                    if indent_empty_lines && indentation.is_empty() {
-                        (" ", " ")
-                    } else {
-                        (indentation, closing_indentation)
-                    };
-                out.extend(
-                    contents
-                        .lines()
-                        // Adds an additional newline at the start of multiline
-                        // string (not sure this is the clearest way of representing
-                        // it, but it works...)
-                        .map(|l| {
-                            format!(
-                                "\n{i}{l}",
-                                i = if l.is_empty() && !indent_empty_lines {
-                                    ""
-                                } else {
-                                    indentation
-                                },
-                                l = l
-                            )
-                        })
-                        // `lines` removes the final line ending — add back, with
-                        // `closing_indentation` before the closing delimiter.
-                        .chain(Some(format!("\n{closing_indentation}"))),
-                );
+        if Self::needs_escaped_format(&contents) {
+            return if anchor_empty_lines {
+                let anchored = format!(" {}", contents.replace('\n', "\n "));
+                format!("{anchored:?}")
             } else {
-                out.push_str(contents.as_str());
-            }
-            out.push('"');
+                format!("{contents:?}")
+            };
         }
 
+        // We prefer raw strings for strings containing a quote or an escape
+        // character, as these would require escaping in regular strings.
+        // We don't use raw strings just for newlines, as they can appear
+        // literally in regular strings (avoids clippy::needless_raw_strings).
+        let (prefix, delimiter) = if contents.contains(['\\', '"']) {
+            ("r", "#".repeat(required_hashes(&contents)))
+        } else {
+            ("", String::new())
+        };
+
+        if !is_multiline {
+            return format!("{prefix}{delimiter}\"{contents}\"{delimiter}");
+        }
+
+        let (indentation, closing_indentation) = if anchor_empty_lines && indentation.is_empty() {
+            (" ", " ")
+        } else {
+            (indentation, closing_indentation)
+        };
+        let mut out = format!("{prefix}{delimiter}\"");
+        for line in contents.lines() {
+            out.push('\n');
+            if !line.is_empty() || anchor_empty_lines {
+                out.push_str(indentation);
+            }
+            out.push_str(line);
+        }
+        out.push('\n');
+        out.push_str(closing_indentation);
+        out.push('"');
         out.push_str(&delimiter);
         out
     }
@@ -1342,11 +1331,26 @@ hello
         r##""hello\n\rworld""##
     );
 
+    // All CRs before a LF are removed along with it
+    assert_eq!(
+        TextSnapshotContents::new("a\r\r\r\nb".to_string(), TextSnapshotKind::Inline).to_inline(""),
+        r##""
+a
+b
+""##
+    );
+
     // Mixed CR and CRLF
     assert_eq!(
         TextSnapshotContents::new("a\rb\r\nc".to_string(), TextSnapshotKind::Inline).to_inline(""),
         // After CRLF normalization: "a\rb\nc" - has CR, uses escaped format
         r##""a\rb\nc""##
+    );
+
+    // Escaped format escapes quotes, so it needs no `#` delimiters
+    assert_eq!(
+        TextSnapshotContents::new("a\r\"b\"".to_string(), TextSnapshotKind::Inline).to_inline(""),
+        r##""a\r\"b\"""##
     );
 }
 
@@ -1612,6 +1616,28 @@ fn test_inline_snapshot_whitespace_only_line_roundtrip() {
 }
 
 #[test]
+fn test_inline_snapshot_whitespace_only_line_escaped_roundtrip() {
+    for (input, expected_inner) in [
+        ("    a\n \n    b\rc", "    a\n \n    b\rc"),
+        ("\t\n\t\ta\rb", " \n \ta\rb"),
+    ] {
+        let value = TextSnapshotContents::new(input.to_string(), TextSnapshotKind::Inline);
+        let literal = value.to_inline("    ");
+        assert_eq!(literal, format!("{expected_inner:?}"));
+        let reparsed = TextSnapshotContents::from_inline_literal(expected_inner);
+        assert!(value.matches_latest(&reparsed));
+        assert_eq!(reparsed.to_inline("    "), literal);
+    }
+
+    // Single-line values and multiline values without a less-indented
+    // whitespace-only line stay unanchored.
+    for (input, expected) in [(" \ra", r#"" \ra""#), ("\n    b\rc", r#""\nb\rc""#)] {
+        let value = TextSnapshotContents::new(input.to_string(), TextSnapshotKind::Inline);
+        assert_eq!(value.to_inline("    "), expected);
+    }
+}
+
+#[test]
 fn test_to_inline_empty_indentation_whitespace_only_line() {
     // With no indentation, the closing delimiter gets the same fallback
     // indentation as the contents
@@ -1666,6 +1692,21 @@ fn test_pending_inline_snapshot_whitespace_only_line_roundtrip() {
     let reparsed = reparse_inline_literal(&new.to_inline("    "));
     let value = TextSnapshotContents::new(value.to_string(), TextSnapshotKind::Inline);
     assert!(value.matches_latest(&reparsed));
+}
+
+#[test]
+fn test_normalize_cr_before_crlf_is_stable() {
+    // Normalizing a normalized value must not change it again, otherwise the
+    // written snapshot doesn't match the value it was written for.
+    for kind in [TextSnapshotKind::File, TextSnapshotKind::Inline] {
+        let contents = TextSnapshotContents::new("a\r\r\nb\r\r\r\nc\rd".to_string(), kind);
+        let normalized = contents.to_string();
+        assert_eq!(normalized, "a\nb\nc\rd");
+        assert_eq!(
+            TextSnapshotContents::new(normalized, kind).to_string(),
+            contents.to_string()
+        );
+    }
 }
 
 #[test]

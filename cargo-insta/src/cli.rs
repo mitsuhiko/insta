@@ -6,6 +6,7 @@ use std::{env, fs};
 use std::{io, process};
 
 use console::{set_colors_enabled, style, Key, Term};
+use globset::Glob;
 use insta::_cargo_insta_support::{
     get_cargo, get_pending_dir, is_ci, path_to_storage, SnapshotPrinter, SnapshotUpdate,
     TestRunner, ToolConfig, UnreferencedSnapshots,
@@ -485,10 +486,24 @@ fn get_find_flags(tool_config: &ToolConfig, target_args: &TargetArgs) -> FindFla
     }
 }
 
+/// Returns whether a `--package` or `--exclude` value refers to this package.
+///
+/// Like cargo, accepts a name, `name@version` (the version may be partial) or
+/// a glob. Package ID URLs aren't supported.
+fn matches_package_spec(package: &Package, spec: &str) -> bool {
+    if let Some((name, version)) = spec.split_once(['@', ':']) {
+        return package.name == name
+            && format!("{}.", package.version).starts_with(&format!("{version}."));
+    }
+    package.name == spec
+        || Glob::new(spec).map_or(false, |glob| glob.compile_matcher().is_match(&package.name))
+}
+
 fn handle_target_args<'a>(
     target_args: &'a TargetArgs,
     // Empty if none are selected, implying cargo default
     packages: &'a [String],
+    exclude: &[String],
 ) -> Result<LocationInfo<'a>, Box<dyn Error>> {
     let mut cmd = cargo_metadata::MetadataCommand::new();
 
@@ -537,7 +552,11 @@ fn handle_target_args<'a>(
         metadata
             .workspace_packages()
             .into_iter()
-            .filter(|p| packages.is_empty() || packages.contains(&p.name))
+            .filter(|p| {
+                let matches = |spec: &String| matches_package_spec(p, spec);
+                (packages.is_empty() || packages.iter().any(matches))
+                    && !exclude.iter().any(matches)
+            })
             .cloned()
             .map(|mut p| {
                 // Dependencies aren't needed and bloat the object (but we can't pass
@@ -603,8 +622,6 @@ fn load_snapshot_containers<'a>(
 ) -> Result<(Vec<(SnapshotContainer, &'a Package)>, HashSet<PathBuf>), Box<dyn Error>> {
     let mut roots = HashSet::new();
     let mut snapshot_containers = vec![];
-
-    debug_assert!(!loc.packages.is_empty());
 
     // Pending snapshots are stored with the same relative directory structure as the
     // workspace. When INSTA_PENDING_DIR is set (e.g., for Bazel's hermetic builds),
@@ -922,7 +939,11 @@ fn has_doctests(packages: &[Package]) -> bool {
 
 /// Run the tests
 fn test_run(mut cmd: TestCommand, color: ColorWhen) -> Result<(), Box<dyn Error>> {
-    let loc = handle_target_args(&cmd.target_args, &cmd.test_runner_options.package)?;
+    let loc = handle_target_args(
+        &cmd.target_args,
+        &cmd.test_runner_options.package,
+        &cmd.test_runner_options.exclude,
+    )?;
 
     if cmd.accept_unseen {
         eprintln!(
@@ -1511,7 +1532,7 @@ fn get_cargo_nextest_command() -> std::process::Command {
 }
 
 fn show_cmd(cmd: ShowCommand) -> Result<(), Box<dyn Error>> {
-    let loc = handle_target_args(&cmd.target_args, &[])?;
+    let loc = handle_target_args(&cmd.target_args, &[], &[])?;
     let snapshot = Snapshot::from_file(&cmd.path)?;
     let mut printer = SnapshotPrinter::new(&loc.workspace_root, None, &snapshot);
     printer.set_snapshot_file(Some(&cmd.path));
@@ -1537,7 +1558,7 @@ fn pending_snapshots_cmd(cmd: PendingSnapshotsCommand) -> Result<(), Box<dyn Err
         },
     }
 
-    let loc = handle_target_args(&cmd.target_args, &[])?;
+    let loc = handle_target_args(&cmd.target_args, &[], &[])?;
     let (mut snapshot_containers, _) = load_snapshot_containers(&loc)?;
 
     let mut snapshot_keys = vec![];
@@ -1698,14 +1719,14 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
             review_snapshots(
                 cmd.process.quiet,
                 cmd.process.snapshot_filter.as_deref(),
-                &handle_target_args(&cmd.process.target_args, &[])?,
+                &handle_target_args(&cmd.process.target_args, &[], &[])?,
                 None,
             )
         }
         Command::Accept(ref cmd) | Command::Reject(ref cmd) => review_snapshots(
             cmd.quiet,
             cmd.snapshot_filter.as_deref(),
-            &handle_target_args(&cmd.target_args, &[])?,
+            &handle_target_args(&cmd.target_args, &[], &[])?,
             match opts.command {
                 Command::Accept(_) => Some(Operation::Accept),
                 Command::Reject(_) => Some(Operation::Reject),

@@ -5,8 +5,11 @@ use crate::content::Content;
 
 use serde::{ser, Serialize, Serializer};
 
-#[derive(PartialEq, Debug)]
-pub enum Key<'a> {
+/// A bare scalar's sort key. The derived order compares variants in
+/// declaration order, so `Other` must stay last for every bare scalar to sort
+/// before every other value.
+#[derive(PartialEq, PartialOrd)]
+enum Key<'a> {
     Bool(bool),
     U64(u64),
     I64(i64),
@@ -18,64 +21,33 @@ pub enum Key<'a> {
     Other,
 }
 
-impl Key<'_> {
-    /// Needed because [`std::mem::discriminant`] is not [`Ord`]
-    fn discriminant(&self) -> usize {
-        match self {
-            Key::Bool(_) => 1,
-            Key::U64(_) => 2,
-            Key::I64(_) => 3,
-            Key::F64(_) => 4,
-            Key::U128(_) => 5,
-            Key::I128(_) => 6,
-            Key::Str(_) => 7,
-            Key::Bytes(_) => 8,
-            Key::Other => 9,
-        }
+/// Orders every `NaN` after `+inf` and equal to every other `NaN`, whatever
+/// its sign bit, which differs between `x86_64` and ARM.
+fn cmp_f64(a: f64, b: f64) -> Ordering {
+    match (a.is_nan(), b.is_nan()) {
+        (false, false) => a.total_cmp(&b),
+        (a_nan, b_nan) => a_nan.cmp(&b_nan),
     }
 }
 
-impl Eq for Key<'_> {}
-
-impl Ord for Key<'_> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        let self_discriminant = self.discriminant();
-        let other_discriminant = other.discriminant();
-        match Ord::cmp(&self_discriminant, &other_discriminant) {
-            Ordering::Equal => match (self, other) {
-                (Key::Bool(a), Key::Bool(b)) => Ord::cmp(a, b),
-                (Key::U64(a), Key::U64(b)) => Ord::cmp(a, b),
-                (Key::I64(a), Key::I64(b)) => Ord::cmp(a, b),
-                (Key::F64(a), Key::F64(b)) => f64_total_cmp(*a, *b),
-                (Key::U128(a), Key::U128(b)) => Ord::cmp(a, b),
-                (Key::I128(a), Key::I128(b)) => Ord::cmp(a, b),
-                (Key::Str(a), Key::Str(b)) => Ord::cmp(a, b),
-                (Key::Bytes(a), Key::Bytes(b)) => Ord::cmp(a, b),
-                _ => Ordering::Equal,
-            },
-            cmp => cmp,
-        }
-    }
+fn cmp_slice<T>(a: &[T], b: &[T], cmp: impl Fn(&T, &T) -> Ordering) -> Ordering {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| cmp(x, y))
+        .find(|ordering| ordering.is_ne())
+        .unwrap_or_else(|| a.len().cmp(&b.len()))
 }
 
-impl PartialOrd for Key<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-fn f64_total_cmp(left: f64, right: f64) -> Ordering {
-    // this is taken from f64::total_cmp on newer rust versions
-    let mut left = left.to_bits() as i64;
-    let mut right = right.to_bits() as i64;
-    left ^= (((left >> 63) as u64) >> 1) as i64;
-    right ^= (((right >> 63) as u64) >> 1) as i64;
-    left.cmp(&right)
+fn cmp_field(a: &(&str, Content), b: &(&str, Content)) -> Ordering {
+    a.0.cmp(b.0).then_with(|| a.1.cmp_content(&b.1))
 }
 
 impl Content {
-    pub(crate) fn as_key(&self) -> Key<'_> {
-        match *self.resolve_inner() {
+    /// Doesn't look inside `Some` or newtypes, because a newtype variant
+    /// serializes with its variant's name, so `Left(1)` and `Right(1)` must
+    /// not compare equal.
+    fn as_key(&self) -> Key<'_> {
+        match *self {
             Content::Bool(val) => Key::Bool(val),
             Content::Char(val) => Key::U64(val as u64),
             Content::U8(val) => Key::U64(val.into()),
@@ -99,18 +71,59 @@ impl Content {
     pub(crate) fn sort_maps(&mut self) {
         self.walk(&mut |content| {
             if let Content::Map(ref mut items) = content {
-                // try to compare by key first, if that fails compare by the
-                // object value.  That way some values normalize, and if we
-                // can't normalize we still have a stable order.
-                items.sort_by(|a, b| match (a.0.as_key(), b.0.as_key()) {
-                    (Key::Other, _) | (_, Key::Other) => {
-                        a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal)
-                    }
-                    (ref a, ref b) => a.cmp(b),
-                })
+                items.sort_by(|a, b| a.0.cmp_for_sort(&b.0));
             }
             true
         })
+    }
+
+    /// The order `sort_maps` and `sorted_redaction` sort by: by [`Key`], so
+    /// integers of different widths compare by value, then by
+    /// [`Self::cmp_content`] for values the key doesn't tell apart.
+    pub(crate) fn cmp_for_sort(&self, other: &Self) -> Ordering {
+        match (self.as_key(), other.as_key()) {
+            (Key::F64(a), Key::F64(b)) => cmp_f64(a, b),
+            (a, b) => a.partial_cmp(&b).expect("only floats are unordered"),
+        }
+        .then_with(|| self.cmp_content(other))
+    }
+
+    /// The derived `PartialOrd`, with floats ordered by `cmp_f64` so that a
+    /// `NaN` anywhere in a value can't leave two values unordered.
+    fn cmp_content(&self, other: &Self) -> Ordering {
+        use Content as C;
+        match (self, other) {
+            (C::F32(a), C::F32(b)) => cmp_f64((*a).into(), (*b).into()),
+            (C::F64(a), C::F64(b)) => cmp_f64(*a, *b),
+            (C::Some(a), C::Some(b)) => a.cmp_content(b),
+            (C::NewtypeStruct(n1, a), C::NewtypeStruct(n2, b)) => {
+                n1.cmp(n2).then_with(|| a.cmp_content(b))
+            }
+            (C::NewtypeVariant(n1, i1, v1, a), C::NewtypeVariant(n2, i2, v2, b)) => (n1, i1, v1)
+                .cmp(&(n2, i2, v2))
+                .then_with(|| a.cmp_content(b)),
+            (C::Seq(a), C::Seq(b)) | (C::Tuple(a), C::Tuple(b)) => {
+                cmp_slice(a, b, Content::cmp_content)
+            }
+            (C::TupleStruct(n1, a), C::TupleStruct(n2, b)) => n1
+                .cmp(n2)
+                .then_with(|| cmp_slice(a, b, Content::cmp_content)),
+            (C::TupleVariant(n1, i1, v1, a), C::TupleVariant(n2, i2, v2, b)) => (n1, i1, v1)
+                .cmp(&(n2, i2, v2))
+                .then_with(|| cmp_slice(a, b, Content::cmp_content)),
+            (C::Map(a), C::Map(b)) => cmp_slice(a, b, |(k1, v1), (k2, v2)| {
+                k1.cmp_content(k2).then_with(|| v1.cmp_content(v2))
+            }),
+            (C::Struct(n1, a), C::Struct(n2, b)) => {
+                n1.cmp(n2).then_with(|| cmp_slice(a, b, cmp_field))
+            }
+            (C::StructVariant(n1, i1, v1, a), C::StructVariant(n2, i2, v2, b)) => (n1, i1, v1)
+                .cmp(&(n2, i2, v2))
+                .then_with(|| cmp_slice(a, b, cmp_field)),
+            // Values of different variants order by variant, and the pairs
+            // left hold no float, so the derived order is total here.
+            _ => self.partial_cmp(other).expect("only floats are unordered"),
+        }
     }
 }
 
