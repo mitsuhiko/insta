@@ -75,6 +75,10 @@ All notable changes to insta and cargo-insta are documented here.
   failed, and `--accept` accepted their pending snapshots. `-p` with a glob or
   `name@version` now also finds the pending snapshots of the packages it
   matches.
+- `allow_duplicates!` now accepts an `async { ... }` or `async move { ... }`
+  block and returns a future that allows duplicate assertions across `.await`
+  points. Before, the returned future ran outside of the allow-duplicates
+  scope. #369
 
 ## 1.49.0
 
