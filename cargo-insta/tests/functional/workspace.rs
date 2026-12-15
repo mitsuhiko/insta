@@ -505,11 +505,21 @@ fn test_snapshot() {
         )
         .create_project();
 
-    // Strip the binary to ensure no references to the workspace in the debug symbols
+    // Strip the binary to ensure no references to the workspace in the debug symbols.
+    // Build into the project's own `target` directory even if `CARGO_TARGET_DIR`
+    // is set: `find_test_binary` looks there, and in a shared target directory
+    // both workspace root tests would write to the same binary.
     let mut cargo_cmd = Command::new("cargo");
     TestProject::clean_env(&mut cargo_cmd);
     let output = cargo_cmd
-        .args(["test", "--no-run", "--config", "profile.test.strip=true"])
+        .args([
+            "test",
+            "--no-run",
+            "--config",
+            "profile.test.strip=true",
+            "--target-dir",
+            "target",
+        ])
         .current_dir(&test_project.workspace_dir)
         .output()
         .unwrap();
@@ -608,11 +618,21 @@ fn test_snapshot() {
         tempfile::tempdir().expect("Unable to create temporary test directory");
 
     // Compile test binary with INSTA_WORKSPACE_ROOT set at compile time
-    // Strip the binary to ensure no references to the workspace in the debug symbols
+    // Strip the binary to ensure no references to the workspace in the debug symbols.
+    // Build into the project's own `target` directory even if `CARGO_TARGET_DIR`
+    // is set: `find_test_binary` looks there, and in a shared target directory
+    // both workspace root tests would write to the same binary.
     let mut cargo_cmd = Command::new("cargo");
     TestProject::clean_env(&mut cargo_cmd);
     let output = cargo_cmd
-        .args(["test", "--no-run", "--config", "profile.test.strip=true"])
+        .args([
+            "test",
+            "--no-run",
+            "--config",
+            "profile.test.strip=true",
+            "--target-dir",
+            "target",
+        ])
         .env("INSTA_WORKSPACE_ROOT", moved_workspace_compile.path())
         .current_dir(&test_project.workspace_dir)
         .output()
