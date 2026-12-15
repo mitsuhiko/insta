@@ -41,5 +41,4 @@ inherits = "release"
 lto = "thin"
 
 [workspace.dependencies]
-# Needs pinning in Cargo.lock because of MSRV
 clap = { version = "4.1", features = ["derive", "env"] }
