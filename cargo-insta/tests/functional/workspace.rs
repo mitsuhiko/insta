@@ -481,11 +481,7 @@ fn extract_strings(binary_path: &Path) -> Vec<(String, u64)> {
 #[cfg(not(target_os = "windows"))]
 #[test]
 fn test_insta_workspace_root() {
-    use std::{
-        fs::{self, remove_dir_all},
-        path::PathBuf,
-        process::Command,
-    };
+    use std::process::Command;
 
     use crate::TestProject;
 
@@ -563,17 +559,16 @@ fn test_snapshot() {
 
     // Move the workspace
     let moved_workspace = {
-        let moved_workspace = PathBuf::from("/tmp/cargo-insta-test-moved");
-        remove_dir_all(&moved_workspace).ok();
-        fs::create_dir(&moved_workspace).unwrap();
+        let moved_workspace =
+            tempfile::tempdir().expect("Unable to create temporary test directory");
         fs::rename(&test_project.workspace_dir, &moved_workspace).unwrap();
         moved_workspace
     };
-    let moved_binary_path = find_test_binary(&moved_workspace);
+    let moved_binary_path = find_test_binary(moved_workspace.path());
 
     // Run test in moved workspace without INSTA_WORKSPACE_ROOT (should fail)
     assert!(
-        !&run_test_binary(&moved_binary_path, &moved_workspace, None)
+        !&run_test_binary(&moved_binary_path, moved_workspace.path(), None)
             .status
             .success()
     );
@@ -581,8 +576,11 @@ fn test_snapshot() {
     // Run test in moved workspace with INSTA_WORKSPACE_ROOT (should pass)
     assert!(&run_test_binary(
         &moved_binary_path,
-        &moved_workspace,
-        Some(("INSTA_WORKSPACE_ROOT", moved_workspace.to_str().unwrap())),
+        moved_workspace.path(),
+        Some((
+            "INSTA_WORKSPACE_ROOT",
+            moved_workspace.path().to_str().unwrap()
+        )),
     )
     .status
     .success());
