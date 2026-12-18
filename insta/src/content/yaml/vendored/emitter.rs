@@ -390,6 +390,7 @@ fn need_quotes(string: &str) -> bool {
         .contains(&string)
         || string.starts_with('.')
         || string.starts_with("0x")
+        || string.starts_with("0o")
         || string.parse::<i64>().is_ok()
         || string.parse::<f64>().is_ok()
 }
@@ -574,6 +575,23 @@ bool1: false"#;
             expected, writer,
             "expected:\n{expected}\nactual:\n{writer}\n"
         );
+    }
+
+    #[test]
+    fn test_emit_quotes_octal_like_strings() {
+        // The loader resolves `0o17` to the integer 15, so the string form
+        // has to be quoted to read back as a string.
+        let doc = Yaml::Hash(vec![(
+            Yaml::String("value".to_string()),
+            Yaml::String("0o17".to_string()),
+        )]);
+        let mut writer = String::new();
+        {
+            let mut emitter = YamlEmitter::new(&mut writer);
+            emitter.dump(&doc).unwrap();
+        }
+        assert_eq!("---\nvalue: \"0o17\"", writer);
+        assert_eq!(YamlLoader::load_from_str(&writer).unwrap()[0], doc);
     }
 
     #[test]

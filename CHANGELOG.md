@@ -4,6 +4,8 @@ All notable changes to insta and cargo-insta are documented here.
 
 ## Unreleased
 
+- Quote YAML strings that look like octal integers (such as `"0o17"`) when
+  writing snapshots, so they read back as strings instead of integers.
 - Fix `sorted_redaction()` and `Settings::set_sort_maps` panicking, or keeping
   the input order, when the sorted values hold a `NaN`, a newtype enum variant,
   or equal numbers of different types.  A `NaN` now sorts after `+inf`,
