@@ -527,7 +527,10 @@ impl Snapshot {
     }
 
     fn serialize_snapshot(&self, md: &MetaData) -> String {
-        let mut buf = yaml::to_string(&md.as_content());
+        // Keep multiline metadata readable. In particular, Rust expressions
+        // containing multiline string literals should remain reviewable in the
+        // snapshot header instead of becoming one escaped line.
+        let mut buf = yaml::to_string_with_literal_blocks(&md.as_content(), true);
         buf.push_str("---\n");
 
         if let SnapshotContents::Text(ref contents) = self.snapshot {
@@ -1770,4 +1773,31 @@ fn test_empty_lines() {
 
     final line
     ");
+}
+
+#[test]
+fn test_multiline_expression_is_written_as_yaml_block() {
+    let expression = "parse(\n    \"first\\nsecond\"\n)";
+    let snapshot = Snapshot {
+        module_name: "test".into(),
+        snapshot_name: None,
+        metadata: MetaData {
+            expression: Some(expression.into()),
+            ..MetaData::default()
+        },
+        snapshot: SnapshotContents::Text(TextSnapshotContents::new(
+            "value".into(),
+            TextSnapshotKind::File,
+        )),
+    };
+
+    let file = tempfile::NamedTempFile::new().unwrap();
+    fs::write(file.path(), snapshot.serialize_snapshot(&snapshot.metadata)).unwrap();
+    let reparsed = Snapshot::from_file(file.path()).unwrap();
+
+    assert!(file.path().exists());
+    assert!(fs::read_to_string(file.path())
+        .unwrap()
+        .contains("expression: |"));
+    assert_eq!(reparsed.metadata.expression.as_deref(), Some(expression));
 }

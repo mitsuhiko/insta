@@ -45,13 +45,16 @@ fn from_yaml_blob(blob: YamlValue, filename: &Path) -> Result<Content, Error> {
 }
 
 pub fn to_string(content: &Content) -> String {
+    let use_literal_blocks = std::env::var("INSTA_YAML_BLOCK_STYLE").as_deref() == Ok("1");
+    to_string_with_literal_blocks(content, use_literal_blocks)
+}
+
+pub fn to_string_with_literal_blocks(content: &Content, use_literal_blocks: bool) -> String {
     let yaml_blob = to_yaml_value(content);
 
     let mut buf = String::new();
     let mut emitter = crate::content::yaml::vendored::emitter::YamlEmitter::new(&mut buf);
-    if std::env::var("INSTA_YAML_BLOCK_STYLE").as_deref() == Ok("1") {
-        emitter.use_literal_blocks(true);
-    }
+    emitter.use_literal_blocks(use_literal_blocks);
     emitter.dump(&yaml_blob).unwrap();
 
     if !buf.ends_with('\n') {
