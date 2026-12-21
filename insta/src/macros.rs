@@ -4,14 +4,7 @@
 macro_rules! _function_name {
     () => {{
         fn f() {}
-        fn type_name_of_val<T>(_: T) -> &'static str {
-            $crate::_macro_support::any::type_name::<T>()
-        }
-        let mut name = type_name_of_val(f).strip_suffix("::f").unwrap_or("");
-        while let Some(rest) = name.strip_suffix("::{{closure}}") {
-            name = rest;
-        }
-        name
+        $crate::_macro_support::function_name(f)
     }};
 }
 
@@ -319,7 +312,7 @@ macro_rules! _prepare_snapshot_for_redaction {
 #[macro_export]
 macro_rules! assert_debug_snapshot {
     ($($arg:tt)*) => {
-        $crate::_assert_snapshot_base!(transform=|v| $crate::_macro_support::format!("{:#?}", v), $($arg)*)
+        $crate::_assert_snapshot_base!(transform=$crate::_macro_support::debug, $($arg)*)
     };
 }
 
@@ -333,11 +326,11 @@ macro_rules! assert_debug_snapshot {
 #[macro_export]
 macro_rules! assert_compact_debug_snapshot {
     ($($arg:tt)*) => {
-        $crate::_assert_snapshot_base!(transform=|v| $crate::_macro_support::format!("{:?}", v), $($arg)*)
+        $crate::_assert_snapshot_base!(transform=$crate::_macro_support::compact_debug, $($arg)*)
     };
 }
 
-// A helper macro which takes a closure as `transform`, and runs the closure on
+// A helper macro which takes a formatter as `transform` and applies it to
 // the value. This allows us to implement other macros with a small wrapper. All
 // snapshot macros eventually call this macro.
 //
@@ -373,7 +366,6 @@ macro_rules! _assert_snapshot_base {
         $crate::_macro_support::assert_snapshot(
             (
                 $name,
-                #[allow(clippy::redundant_closure_call)]
                 $transform(&$value).as_str(),
             ).into(),
             $crate::_get_workspace_root!().as_path(),
@@ -462,7 +454,7 @@ macro_rules! assert_display_snapshot {
 #[macro_export]
 macro_rules! assert_snapshot {
     ($($arg:tt)*) => {
-        $crate::_assert_snapshot_base!(transform=|v| $crate::_macro_support::format!("{}", v), $($arg)*)
+        $crate::_assert_snapshot_base!(transform=$crate::_macro_support::display, $($arg)*)
     };
 }
 
