@@ -477,7 +477,8 @@ pub enum Workspace {
 ///
 /// If `INSTA_WORKSPACE_ROOT` environment variable is set at runtime, use the value as-is.
 /// If `INSTA_WORKSPACE_ROOT` environment variable is set at compile time, use the value as-is.
-/// If `INSTA_WORKSPACE_ROOT` environment variable is not set, use `cargo metadata` to find the workspace root.
+/// If `NEXTEST_WORKSPACE_ROOT` is set to an absolute path containing the crate, use the value as-is.
+/// If none of these conditions apply, use `cargo metadata` to find the workspace root.
 pub fn get_cargo_workspace(workspace: Workspace) -> Arc<PathBuf> {
     // This is useful where CARGO_MANIFEST_DIR at compilation points to some
     // transient location. This can easily happen when building the test in one
@@ -494,6 +495,13 @@ pub fn get_cargo_workspace(workspace: Workspace) -> Arc<PathBuf> {
         Workspace::UseAsIs(workspace_root) => return PathBuf::from(workspace_root).into(),
         Workspace::DetectWithCargo(manifest_dir) => manifest_dir,
     };
+
+    // Nextest runs each test in a new process and already knows the workspace root.
+    if let Some(root) = env::var_os("NEXTEST_WORKSPACE_ROOT").map(PathBuf::from) {
+        if root.is_absolute() && Path::new(manifest_dir).starts_with(&root) {
+            return Arc::new(root);
+        }
+    }
 
     WORKSPACES
         .lock()
