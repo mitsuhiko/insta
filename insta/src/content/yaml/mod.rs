@@ -22,7 +22,8 @@ fn from_yaml_blob(blob: YamlValue, filename: &Path) -> Result<Content, Error> {
         YamlValue::Boolean(b) => Ok(Content::from(b)),
         YamlValue::Integer(num) => Ok(Content::from(num)),
         YamlValue::Real(real_str) => {
-            let real: f64 = real_str.parse().unwrap();
+            let real = crate::content::yaml::vendored::yaml::parse_f64(&real_str)
+                .ok_or_else(|| Error::FailedParsingYaml(filename.to_path_buf()))?;
             Ok(Content::from(real))
         }
         YamlValue::String(s) => Ok(Content::from(s)),
@@ -125,5 +126,40 @@ fn to_yaml_value(content: &Content) -> YamlValue {
             YamlValue::String(variant.to_string()),
             translate_fields(fields),
         )]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_real(s: &str) -> f64 {
+        let content = parse_str(s, Path::new("test.yaml")).unwrap();
+        match content {
+            Content::Map(map) => match &map[..] {
+                [(Content::String(key), Content::F64(value))] if key == "info" => *value,
+                other => panic!("unexpected content: {other:?}"),
+            },
+            other => panic!("unexpected content: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_parse_special_floats() {
+        assert_eq!(parse_real("info: +.inf"), f64::INFINITY);
+        assert_eq!(parse_real("info: -.inf"), f64::NEG_INFINITY);
+        assert_eq!(parse_real("info: .inf"), f64::INFINITY);
+        assert!(parse_real("info: .nan").is_nan());
+    }
+
+    #[test]
+    fn test_round_trip_special_float_string() {
+        let content = Content::Map(vec![(
+            Content::String("info".to_string()),
+            Content::String("+.inf".to_string()),
+        )]);
+        let yaml = to_string(&content);
+        let parsed = parse_str(&yaml, Path::new("test.yaml")).unwrap();
+        assert_eq!(parsed, content);
     }
 }

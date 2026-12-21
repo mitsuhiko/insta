@@ -390,6 +390,12 @@ fn need_quotes(string: &str) -> bool {
         .contains(&string)
         || string.starts_with('.')
         || string.starts_with("0x")
+        || string.starts_with("0o")
+        || [
+            ".inf", ".Inf", ".INF", "+.inf", "+.Inf", "+.INF", "-.inf", "-.Inf", "-.INF", ".nan",
+            "NaN", ".NAN",
+        ]
+        .contains(&string)
         || string.parse::<i64>().is_ok()
         || string.parse::<f64>().is_ok()
 }
@@ -766,6 +772,17 @@ a:
         let expected = "---\ndescription: |2-\n      indented\n  not indented\n";
         assert_eq!(expected, writer, "actual:\n{writer}");
         assert_eq!(YamlLoader::load_from_str(&writer).unwrap()[0], doc);
+    }
+
+    #[test]
+    fn test_need_quotes_special_floats() {
+        for s in [
+            ".inf", ".Inf", ".INF", "+.inf", "+.Inf", "+.INF", "-.inf", "-.Inf", "-.INF", ".nan",
+            "NaN", ".NAN", "0o17",
+        ] {
+            assert!(need_quotes(s), "expected {s:?} to be quoted");
+        }
+        assert!(!need_quotes("+hello"));
     }
 
     #[test]
