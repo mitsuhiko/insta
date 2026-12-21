@@ -424,6 +424,32 @@ pub mod _macro_support {
     pub use core::{file, line, module_path};
     pub use std::{any, env, format, option_env, path, vec};
 
+    // Each assertion creates a different marker function. Only obtaining its
+    // type name needs to be generic.
+    pub fn function_name<T>(_: T) -> &'static str {
+        fn trim(raw: &'static str) -> &'static str {
+            let mut name = raw.strip_suffix("::f").unwrap_or("");
+            while let Some(rest) = name.strip_suffix("::{{closure}}") {
+                name = rest;
+            }
+            name
+        }
+
+        trim(any::type_name::<T>())
+    }
+
+    pub fn display(value: impl std::fmt::Display) -> String {
+        format!("{value}")
+    }
+
+    pub fn debug(value: impl std::fmt::Debug) -> String {
+        format!("{value:#?}")
+    }
+
+    pub fn compact_debug(value: impl std::fmt::Debug) -> String {
+        format!("{value:?}")
+    }
+
     #[cfg(feature = "serde")]
     pub use crate::serialization::{serialize_value, SerializationFormat, SnapshotLocation};
 

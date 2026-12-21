@@ -12,6 +12,28 @@ fn test_debug_vector() {
 }
 
 #[test]
+fn test_formatting_implemented_only_for_references() {
+    struct Value;
+
+    impl fmt::Display for &Value {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("display")
+        }
+    }
+
+    impl fmt::Debug for &Value {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(if f.alternate() { "pretty" } else { "compact" })
+        }
+    }
+
+    let value = Value;
+    assert_snapshot!(value, @"display");
+    assert_debug_snapshot!(value, @"pretty");
+    insta::assert_compact_debug_snapshot!(value, @"compact");
+}
+
+#[test]
 fn test_unnamed_debug_vector() {
     assert_debug_snapshot!(vec![1, 2, 3]);
     assert_debug_snapshot!(vec![1, 2, 3, 4]);
