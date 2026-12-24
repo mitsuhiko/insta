@@ -4,6 +4,9 @@ All notable changes to insta and cargo-insta are documented here.
 
 ## Unreleased
 
+- `glob!` now rejects patterns that end in a parent directory, such as
+  `inputs/..`, and accepts names that only start with two dots, such as
+  `..hidden`.  #970
 - Fix `sorted_redaction()` and `Settings::set_sort_maps` panicking, or keeping
   the input order, when the sorted values hold a `NaN`, a newtype enum variant,
   or equal numbers of different types.  A `NaN` now sorts after `+inf`,

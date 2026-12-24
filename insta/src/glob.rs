@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::env;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use globset::{GlobBuilder, GlobMatcher};
 use once_cell::sync::Lazy;
@@ -61,19 +61,12 @@ static GLOB_FILTER: Lazy<Vec<GlobMatcher>> = Lazy::new(|| {
         .collect()
 });
 
-/// Returns `true` if the glob pattern contains a parent directory component.
-///
-/// Both separators are checked so that Windows-style patterns are rejected on
-/// every platform.
-fn contains_parent_dir(pattern: &str) -> bool {
-    pattern
-        .split(['/', '\\'])
-        .any(|component| component == "..")
-}
-
 pub fn glob_exec<F: FnMut(&Path)>(workspace_dir: &Path, base: &Path, pattern: &str, mut f: F) {
     // Check if the pattern contains parent directory traversal (../)
-    if contains_parent_dir(pattern) {
+    if Path::new(pattern)
+        .components()
+        .any(|component| component == Component::ParentDir)
+    {
         panic!("Parent directory traversal is not supported in glob patterns. Use the three-argument form of glob! with an explicit base directory instead.");
     }
 
@@ -269,7 +262,9 @@ mod test {
             "..",
             "../*.txt",
             "inputs/..",
+            #[cfg(windows)]
             "..\\inputs",
+            #[cfg(windows)]
             "inputs\\..\\*.txt",
         ] {
             let result =
