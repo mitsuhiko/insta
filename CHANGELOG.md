@@ -82,6 +82,9 @@ All notable changes to insta and cargo-insta are documented here.
   block and returns a future that allows duplicate assertions across `.await`
   points. Before, the returned future ran outside of the allow-duplicates
   scope. #369
+- Accepting an inline snapshot now keeps the permissions of the source file.
+  On Unix, the file was left readable and writable only by its owner (`0600`),
+  and an executable file lost its executable bit.
 
 ## 1.49.0
 
