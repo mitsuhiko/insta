@@ -422,3 +422,63 @@ fn get_value() -> &'static str {
          Stderr:\n{stderr}\n\nStdout:\n{stdout}"
     );
 }
+
+/// The separate doctest run records the snapshots it uses, so
+/// `--unreferenced=delete` keeps them.
+#[test]
+fn test_nextest_unreferenced_delete_keeps_doctest_snapshots() {
+    if !nextest_available() {
+        eprintln!("Skipping test: cargo-nextest not installed");
+        return;
+    }
+    let test_project = TestFiles::new()
+        .add_file(
+            "Cargo.toml",
+            r#"
+[package]
+name = "test_nextest_doctest_unreferenced"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+insta = { path = '$PROJECT_PATH' }
+"#
+            .to_string(),
+        )
+        .add_file(
+            "src/lib.rs",
+            r#"
+/// ```
+/// insta::assert_snapshot!("from_doctest", "value");
+/// ```
+pub fn documented() {}
+
+#[test]
+fn test_simple() {
+    insta::assert_snapshot!("test_value", @"test_value");
+}
+"#
+            .to_string(),
+        )
+        .create_project();
+
+    let output = test_project
+        .insta_cmd()
+        .args(["test", "--accept"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+
+    let snapshot = test_project
+        .workspace_dir
+        .join("src/snapshots/doctest_lib_rs__from_doctest.snap");
+    assert!(snapshot.exists());
+
+    let output = test_project
+        .insta_cmd()
+        .args(["test", "--test-runner", "nextest", "--unreferenced=delete"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(snapshot.exists(), "the doctest snapshot was deleted");
+}

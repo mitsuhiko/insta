@@ -1336,14 +1336,13 @@ fn prepare_test_runner<'snapshot_ref>(
     proc.env("INSTA_CARGO_INSTA_VERSION", cargo_insta_version());
 
     let snapshot_ref_file = if cmd.unreferenced != Some(UnreferencedSnapshots::Ignore) {
-        match snapshot_ref_file {
-            Some(path) => Some(Cow::Borrowed(path)),
-            None => {
-                let snapshot_ref_file = env::temp_dir().join(Uuid::new_v4().to_string());
-                proc.env("INSTA_SNAPSHOT_REFERENCES_FILE", &snapshot_ref_file);
-                Some(Cow::Owned(snapshot_ref_file))
-            }
-        }
+        // A second run (for doctests) appends to the file of the first one.
+        let path = match snapshot_ref_file {
+            Some(path) => Cow::Borrowed(path),
+            None => Cow::Owned(env::temp_dir().join(Uuid::new_v4().to_string())),
+        };
+        proc.env("INSTA_SNAPSHOT_REFERENCES_FILE", &*path);
+        Some(path)
     } else {
         None
     };

@@ -82,6 +82,8 @@ All notable changes to insta and cargo-insta are documented here.
   block and returns a future that allows duplicate assertions across `.await`
   points. Before, the returned future ran outside of the allow-duplicates
   scope. #369
+- Fix `cargo insta test --test-runner nextest --unreferenced=delete` deleting
+  snapshots that only doctests use, and `--unreferenced=reject` failing on them.
 
 ## 1.49.0
 
