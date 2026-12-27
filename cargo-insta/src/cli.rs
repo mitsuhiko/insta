@@ -1570,16 +1570,19 @@ fn pending_snapshots_cmd(cmd: PendingSnapshotsCommand) -> Result<(), Box<dyn Err
             let key = format_snapshot_key(&loc.workspace_root, &target_file, snapshot_ref.line);
 
             if cmd.as_json {
-                let old_snapshot = snapshot_ref.old.as_ref().map(|x| match x.contents() {
-                    SnapshotContents::Text(x) => x.to_string(),
-                    _ => unreachable!(),
-                });
-                let new_snapshot = match snapshot_ref.new.contents() {
-                    SnapshotContents::Text(x) => x.to_string(),
-                    _ => unreachable!(),
-                };
-
+                // Only inline snapshots carry their contents in the output, and
+                // those are always text. File snapshots can also be binary.
+                let old_snapshot;
+                let new_snapshot;
                 let info = if is_inline {
+                    old_snapshot = snapshot_ref.old.as_ref().map(|x| match x.contents() {
+                        SnapshotContents::Text(x) => x.to_string(),
+                        _ => unreachable!(),
+                    });
+                    new_snapshot = match snapshot_ref.new.contents() {
+                        SnapshotContents::Text(x) => x.to_string(),
+                        _ => unreachable!(),
+                    };
                     SnapshotKey::InlineSnapshot {
                         path: &target_file,
                         line: snapshot_ref.line.unwrap(),
