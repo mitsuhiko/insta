@@ -1,5 +1,5 @@
 use std::fs;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use insta::assert_snapshot;
 
@@ -490,4 +490,41 @@ fn test_snapshot() {
          src/lib.rs
     +    src/snapshots
     ");
+}
+
+/// `pending-snapshots --as-json` lists a pending binary snapshot like any other
+/// file snapshot.
+#[test]
+fn test_binary_pending_snapshots_as_json() {
+    let test_project = TestFiles::new()
+        .add_cargo_toml("test_binary_pending_as_json")
+        .add_file(
+            "src/lib.rs",
+            r#"
+#[test]
+fn test_binary_snapshot() {
+    insta::assert_binary_snapshot!(".txt", b"test".to_vec());
+}
+"#
+            .to_string(),
+        )
+        .create_project();
+
+    let output = test_project.insta_cmd().args(["test"]).output().unwrap();
+    assert!(!output.status.success());
+
+    let output = test_project
+        .insta_cmd()
+        .args(["pending-snapshots", "--as-json"])
+        .stdout(Stdio::piped())
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains(r#""type":"file_snapshot""#), "{stdout}");
+    assert!(
+        stdout.contains("test_binary_pending_as_json__binary_snapshot.snap"),
+        "{stdout}"
+    );
 }
