@@ -57,6 +57,8 @@ pub(crate) fn find_pending_snapshots<'a>(
     let target_root_owned = target_root.to_path_buf();
     make_snapshot_walker(pending_root, extensions, flags)
         .filter_map(Result::ok)
+        // The walker also returns every directory, whatever its name.
+        .filter(|entry| !entry.file_type().map_or(false, |ft| ft.is_dir()))
         .filter_map(move |entry| {
             let fname = entry.file_name().to_string_lossy();
             let pending_path = entry.clone().into_path();
