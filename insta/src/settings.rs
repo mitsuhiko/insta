@@ -59,7 +59,8 @@ pub struct ActualSettings {
     pub description: Option<String>,
     pub info: Option<Content>,
     pub omit_expression: bool,
-    pub prepend_module_to_snapshot: bool,
+    // `None` falls back to `behavior.prepend_module_to_snapshot` in the config file.
+    pub prepend_module_to_snapshot: Option<bool>,
     pub comparator: Box<dyn Comparator>,
     #[cfg(feature = "redactions")]
     pub redactions: Redactions,
@@ -141,7 +142,7 @@ impl ActualSettings {
     }
 
     pub fn prepend_module_to_snapshot(&mut self, value: bool) {
-        self.prepend_module_to_snapshot = value;
+        self.prepend_module_to_snapshot = Some(value);
     }
 
     pub fn comparator(&mut self, value: Box<dyn Comparator>) {
@@ -217,7 +218,7 @@ impl Default for Settings {
                 description: None,
                 info: None,
                 omit_expression: false,
-                prepend_module_to_snapshot: true,
+                prepend_module_to_snapshot: None,
                 comparator: Box::new(crate::comparator::DefaultComparator),
                 #[cfg(feature = "redactions")]
                 redactions: Redactions::default(),
@@ -273,13 +274,23 @@ impl Settings {
     /// Setting this flag to `false` changes the snapshot filename to just
     /// `<name>.snap`.
     ///
-    /// The default value is `true`.
+    /// The default value is `true`. It can be changed for the whole workspace
+    /// with `behavior.prepend_module_to_snapshot` in the insta config file; a
+    /// value set here takes precedence over the config file.
     pub fn set_prepend_module_to_snapshot(&mut self, value: bool) {
         self._private_inner_mut().prepend_module_to_snapshot(value);
     }
 
     /// Returns the current value for module name prepending.
+    ///
+    /// This doesn't include the config file: it returns `true` if no value was
+    /// set with [`Settings::set_prepend_module_to_snapshot`].
     pub fn prepend_module_to_snapshot(&self) -> bool {
+        self.inner.prepend_module_to_snapshot.unwrap_or(true)
+    }
+
+    /// Returns the value for module name prepending, if one was set explicitly.
+    pub(crate) fn explicit_prepend_module_to_snapshot(&self) -> Option<bool> {
         self.inner.prepend_module_to_snapshot
     }
 

@@ -143,6 +143,7 @@ pub struct ToolConfig {
     snapshot_update: SnapshotUpdate,
     #[cfg(feature = "glob")]
     glob_fail_fast: bool,
+    prepend_module_to_snapshot: bool,
     #[cfg(feature = "_cargo_insta_internal")]
     test_runner_fallback: bool,
     #[cfg(feature = "_cargo_insta_internal")]
@@ -290,6 +291,9 @@ impl ToolConfig {
                 Ok("0") => false,
                 _ => return Err(Error::Env("INSTA_GLOB_FAIL_FAST")),
             },
+            prepend_module_to_snapshot: resolve(&cfg, &["behavior", "prepend_module_to_snapshot"])
+                .and_then(|x| x.as_bool())
+                .unwrap_or(true),
             #[cfg(feature = "_cargo_insta_internal")]
             test_runner: {
                 let env_var = env::var("INSTA_TEST_RUNNER");
@@ -380,6 +384,12 @@ impl ToolConfig {
     #[cfg(feature = "glob")]
     pub fn glob_fail_fast(&self) -> bool {
         self.glob_fail_fast
+    }
+
+    /// Returns whether the module is prepended to snapshot filenames when
+    /// [`Settings`](crate::Settings) doesn't say so explicitly.
+    pub fn prepend_module_to_snapshot(&self) -> bool {
+        self.prepend_module_to_snapshot
     }
 }
 

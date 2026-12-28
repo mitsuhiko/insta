@@ -4,6 +4,9 @@ All notable changes to insta and cargo-insta are documented here.
 
 ## Unreleased
 
+- Add the `behavior.prepend_module_to_snapshot` config option, which sets
+  whether snapshot filenames start with the module path by default in the whole
+  workspace.  `Settings::set_prepend_module_to_snapshot` takes precedence. #377
 - Fix `cargo insta pending-snapshots --as-json` panicking when a binary
   snapshot is pending.
 - `glob!` now rejects patterns that end in a parent directory, such as

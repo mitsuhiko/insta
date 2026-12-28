@@ -258,6 +258,11 @@
 //!   update: "auto" | "new" | "always" | "no" | "unseen" | "force"
 //!   # also set by INSTA_GLOB_FAIL_FAST
 //!   glob_fail_fast: true/false
+//!   # whether snapshot filenames start with the module path (or the source file
+//!   # in doctests), default true. Settings::set_prepend_module_to_snapshot takes
+//!   # precedence. If false, tests in different modules can end up with the
+//!   # same snapshot file, so use names that are unique in the directory.
+//!   prepend_module_to_snapshot: true/false
 //!
 //! # these are used by cargo insta test
 //! test:

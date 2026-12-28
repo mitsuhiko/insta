@@ -80,6 +80,7 @@ mod inline;
 mod inline_snapshot_trimming;
 mod nextest_doctest;
 mod pending_dir;
+mod prepend_module;
 mod raw_strings;
 mod snapshot_filter;
 mod test_runner_fallback;

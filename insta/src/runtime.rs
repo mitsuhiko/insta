@@ -287,6 +287,7 @@ fn get_snapshot_filename(
     snapshot_name: &str,
     cargo_workspace: &Path,
     is_doctest: bool,
+    tool_config: &ToolConfig,
 ) -> PathBuf {
     let root = Path::new(cargo_workspace);
     let base = Path::new(assertion_file);
@@ -296,7 +297,10 @@ fn get_snapshot_filename(
             .join({
                 use std::fmt::Write;
                 let mut f = String::new();
-                if settings.prepend_module_to_snapshot() {
+                if settings
+                    .explicit_prepend_module_to_snapshot()
+                    .unwrap_or_else(|| tool_config.prepend_module_to_snapshot())
+                {
                     if is_doctest {
                         write!(
                             &mut f,
@@ -383,6 +387,7 @@ impl<'a> SnapshotAssertionContext<'a> {
                     &name,
                     workspace,
                     is_doctest,
+                    &tool_config,
                 );
                 if fs::metadata(&file).is_ok() {
                     match Snapshot::from_file(&file) {
