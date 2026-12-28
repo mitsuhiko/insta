@@ -18,6 +18,15 @@ impl SelectorParseError {
     }
 }
 
+fn selector_parse_error(span: pest::Span<'_>, message: &str) -> SelectorParseError {
+    SelectorParseError(Box::new(pest::error::Error::new_from_span(
+        pest::error::ErrorVariant::CustomError {
+            message: message.into(),
+        },
+        span,
+    )))
+}
+
 /// Represents a path for a callback function.
 ///
 /// This can be converted into a string with `to_string` to see a stringified
@@ -302,14 +311,10 @@ impl<'a> Selector<'a> {
                     Rule::wildcard => Segment::Wildcard,
                     Rule::deep_wildcard => {
                         if have_deep_wildcard {
-                            return Err(SelectorParseError(Box::new(
-                                pest::error::Error::new_from_span(
-                                    pest::error::ErrorVariant::CustomError {
-                                        message: "deep wildcard used twice".into(),
-                                    },
-                                    segment_pair.as_span(),
-                                ),
-                            )));
+                            return Err(selector_parse_error(
+                                segment_pair.as_span(),
+                                "deep wildcard used twice",
+                            ));
                         }
                         have_deep_wildcard = true;
                         Segment::DeepWildcard
@@ -318,7 +323,24 @@ impl<'a> Selector<'a> {
                     Rule::subscript => {
                         let subscript_rule = segment_pair.into_inner().next().unwrap();
                         match subscript_rule.as_rule() {
-                            Rule::int => Segment::Index(subscript_rule.as_str().parse().unwrap()),
+                            Rule::int => {
+                                let text = subscript_rule.as_str();
+                                match text.parse::<u64>() {
+                                    Ok(index) => Segment::Index(index),
+                                    Err(_) if text.starts_with('-') => {
+                                        return Err(selector_parse_error(
+                                            subscript_rule.as_span(),
+                                            "negative indices are not supported in selectors",
+                                        ));
+                                    }
+                                    Err(_) => {
+                                        return Err(selector_parse_error(
+                                            subscript_rule.as_span(),
+                                            "index is out of range",
+                                        ));
+                                    }
+                                }
+                            }
                             Rule::string => {
                                 let sq = subscript_rule.as_str();
                                 let s = &sq[1..sq.len() - 1];
@@ -348,18 +370,43 @@ impl<'a> Selector<'a> {
                     }
                     Rule::full_range => Segment::Range(None, None),
                     Rule::range => {
-                        let mut int_rule = segment_pair
-                            .into_inner()
-                            .map(|x| x.as_str().parse().unwrap());
-                        Segment::Range(int_rule.next(), int_rule.next())
+                        let mut bounds = Vec::new();
+                        for int_rule in segment_pair.into_inner() {
+                            match int_rule.as_str().parse::<i64>() {
+                                Ok(bound) => bounds.push(bound),
+                                Err(_) => {
+                                    return Err(selector_parse_error(
+                                        int_rule.as_span(),
+                                        "range bound is out of range",
+                                    ));
+                                }
+                            }
+                        }
+                        Segment::Range(bounds.first().copied(), bounds.get(1).copied())
                     }
                     Rule::range_to => {
                         let int_rule = segment_pair.into_inner().next().unwrap();
-                        Segment::Range(None, int_rule.as_str().parse().ok())
+                        match int_rule.as_str().parse::<i64>() {
+                            Ok(bound) => Segment::Range(None, Some(bound)),
+                            Err(_) => {
+                                return Err(selector_parse_error(
+                                    int_rule.as_span(),
+                                    "range bound is out of range",
+                                ));
+                            }
+                        }
                     }
                     Rule::range_from => {
                         let int_rule = segment_pair.into_inner().next().unwrap();
-                        Segment::Range(int_rule.as_str().parse().ok(), None)
+                        match int_rule.as_str().parse::<i64>() {
+                            Ok(bound) => Segment::Range(Some(bound), None),
+                            Err(_) => {
+                                return Err(selector_parse_error(
+                                    int_rule.as_span(),
+                                    "range bound is out of range",
+                                ));
+                            }
+                        }
                     }
                     _ => unreachable!(),
                 });

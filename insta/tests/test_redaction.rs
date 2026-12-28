@@ -918,3 +918,21 @@ fn test_sorted_redaction_newtype_variants() {
     "
     );
 }
+
+#[test]
+fn test_selector_parser_rejects_invalid_indices() {
+    // Negative indices are only meaningful in ranges; a bare negative
+    // index must be a parse error, not a panic.
+    assert!(Selector::parse("[-1]").is_err());
+    // Integers that do not fit must be parse errors in every position,
+    // not panics or silently dropped range bounds.
+    assert!(Selector::parse("[99999999999999999999999999]").is_err());
+    assert!(Selector::parse("[0:99999999999999999999999999]").is_err());
+    assert!(Selector::parse("[99999999999999999999999999:]").is_err());
+    assert!(Selector::parse("[:99999999999999999999999999]").is_err());
+    // Valid forms keep working, including negative range bounds.
+    assert!(Selector::parse("[0]").is_ok());
+    assert!(Selector::parse("[-2:-1]").is_ok());
+    assert!(Selector::parse("[-1:]").is_ok());
+    assert!(Selector::parse("[:-1]").is_ok());
+}
