@@ -14,6 +14,23 @@ Opening an issue is as easy. Just [follow this link](https://github.com/mitsuhik
 When making a feature request, please make it clear what problem you intend to
 solve with the feature and maybe provide some ideas for how to go about that.
 
+## LLM Contributions
+
+Contributions written with an LLM are welcome. An issue often helps more than a
+PR, and a bug report is much more valuable than a mediocre PR.
+
+An issue or PR that an LLM wrote and a person submits from their own account
+states:
+
+- its source: what started the work, such as someone hitting a bug in their own
+  project, someone requesting a feature, or someone asking an agent to find any
+  issue and submit a PR
+- how far the person submitting it reviewed it, and for a PR whether they
+  reviewed the code. "Not reviewed" is an acceptable answer. Maintainers ask so
+  they can respond with the appropriate level of trust and consideration.
+- the model and harness used, and any other salient details, such as how the
+  change was tested
+
 ## Running the Tests
 
 To run all tests a makefile is provided
