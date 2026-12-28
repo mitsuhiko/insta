@@ -198,3 +198,26 @@ fn test_snap() {
         "keys should use `/` separators: {stdout}"
     );
 }
+
+/// A directory whose name ends in `.new` isn't a pending snapshot. Regression
+/// test for GH-990.
+#[test]
+fn test_pending_snapshots_skips_directories() {
+    let test_project = TestFiles::new()
+        .add_cargo_toml("pending_snapshots_skips_directories")
+        .add_file("src/lib.rs", "".to_string())
+        .add_file("expr.new/file.txt", "".to_string())
+        .create_project();
+
+    let output = test_project
+        .insta_cmd()
+        .args(["pending-snapshots"])
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

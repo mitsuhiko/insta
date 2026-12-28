@@ -4,6 +4,8 @@ All notable changes to insta and cargo-insta are documented here.
 
 ## Unreleased
 
+- Fix `cargo insta review` and other commands failing with "Is a directory"
+  when a directory's name ends in `.new`.  #990
 - Fix `cargo insta pending-snapshots --as-json` panicking when a binary
   snapshot is pending.
 - `glob!` now rejects patterns that end in a parent directory, such as
