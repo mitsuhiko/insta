@@ -229,6 +229,44 @@ fn test_trailing_comma_in_inline_snapshot() {
     "#);
 }
 
+/// Accepting an inline snapshot replaces the source file, which must keep its
+/// permissions.
+#[cfg(unix)]
+#[test]
+fn test_accept_inline_snapshot_preserves_source_permissions() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    let test_project = TestFiles::new()
+        .add_cargo_toml("test_accept_inline_snapshot_preserves_source_permissions")
+        .add_file(
+            "src/lib.rs",
+            r#"
+#[test]
+fn test_inline_snapshot() {
+    insta::assert_snapshot!("updated", @"old");
+}
+"#
+            .to_string(),
+        )
+        .create_project();
+    let source = test_project.workspace_dir.join("src/lib.rs");
+    fs::set_permissions(&source, fs::Permissions::from_mode(0o754)).unwrap();
+
+    let output = test_project
+        .insta_cmd()
+        .args(["test", "--accept"])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    assert!(fs::read_to_string(&source)
+        .unwrap()
+        .contains(r#"@"updated""#));
+    let mode = fs::metadata(&source).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o754, "source file mode changed to {mode:o}");
+}
+
 /// Test the old format of inline YAML snapshots with a leading `---` still passes
 #[test]
 fn test_old_yaml_format() {

@@ -61,6 +61,11 @@ impl FilePatcher {
         }
 
         temp_file.flush()?;
+        // Temp files are only accessible to their owner, so carry over the
+        // permissions of the file we're replacing.
+        temp_file
+            .as_file()
+            .set_permissions(fs::metadata(&self.filename)?.permissions())?;
         fs::rename(temp_file.path(), &self.filename)?;
 
         Ok(())
