@@ -281,6 +281,20 @@ pub struct Selector<'a> {
 }
 
 impl<'a> Selector<'a> {
+    fn parse_int<T>(pair: pest::iterators::Pair<'_, Rule>) -> Result<T, SelectorParseError>
+    where
+        T: std::str::FromStr<Err = std::num::ParseIntError>,
+    {
+        pair.as_str().parse().map_err(|err| {
+            SelectorParseError(Box::new(pest::error::Error::new_from_span(
+                pest::error::ErrorVariant::CustomError {
+                    message: format!("invalid integer: {err}"),
+                },
+                pair.as_span(),
+            )))
+        })
+    }
+
     pub fn parse(selector: &'a str) -> Result<Selector<'a>, SelectorParseError> {
         let pair = SelectParser::parse(Rule::selectors, selector)
             .map_err(Box::new)
@@ -318,7 +332,7 @@ impl<'a> Selector<'a> {
                     Rule::subscript => {
                         let subscript_rule = segment_pair.into_inner().next().unwrap();
                         match subscript_rule.as_rule() {
-                            Rule::int => Segment::Index(subscript_rule.as_str().parse().unwrap()),
+                            Rule::int => Segment::Index(Self::parse_int(subscript_rule)?),
                             Rule::string => {
                                 let sq = subscript_rule.as_str();
                                 let s = &sq[1..sq.len() - 1];
@@ -348,18 +362,18 @@ impl<'a> Selector<'a> {
                     }
                     Rule::full_range => Segment::Range(None, None),
                     Rule::range => {
-                        let mut int_rule = segment_pair
-                            .into_inner()
-                            .map(|x| x.as_str().parse().unwrap());
-                        Segment::Range(int_rule.next(), int_rule.next())
+                        let mut inner = segment_pair.into_inner();
+                        let start = Self::parse_int(inner.next().unwrap())?;
+                        let end = Self::parse_int(inner.next().unwrap())?;
+                        Segment::Range(Some(start), Some(end))
                     }
                     Rule::range_to => {
                         let int_rule = segment_pair.into_inner().next().unwrap();
-                        Segment::Range(None, int_rule.as_str().parse().ok())
+                        Segment::Range(None, Some(Self::parse_int(int_rule)?))
                     }
                     Rule::range_from => {
                         let int_rule = segment_pair.into_inner().next().unwrap();
-                        Segment::Range(int_rule.as_str().parse().ok(), None)
+                        Segment::Range(Some(Self::parse_int(int_rule)?), None)
                     }
                     _ => unreachable!(),
                 });
@@ -597,4 +611,35 @@ fn test_range_checks() {
     assert_eq!(PathItem::Index(0, 10).range_check(Some(1), None), false);
     assert_eq!(PathItem::Index(1, 10).range_check(Some(1), None), true);
     assert_eq!(PathItem::Index(9, 10).range_check(Some(1), None), true);
+}
+
+#[test]
+fn test_selector_parse_invalid_integers_return_err() {
+    let assert_int_err = |sel: &str| {
+        let err = Selector::parse(sel).expect_err(&format!("expected Err for `{sel}`"));
+        assert!(
+            format!("{err:?}").contains("invalid integer"),
+            "unexpected error for `{sel}`: {err:?}"
+        );
+    };
+
+    // Subscript overflow, negative subscript, and non-ASCII Unicode digits must return Err, not panic.
+    assert_int_err(".foo[18446744073709551616]");
+    assert_int_err(".foo[-1]");
+    assert_int_err(".foo[\u{00b2}]");
+
+    // Range bound overflows must return Err, not panic or silently degrade to Range(None, None).
+    assert_int_err("[99999999999999999999:1]");
+    assert_int_err("[0:99999999999999999999]");
+    assert_int_err("[99999999999999999999:]");
+    assert_int_err("[:99999999999999999999]");
+    assert_int_err("[-99999999999999999999:]");
+    assert_int_err("[:-99999999999999999999]");
+
+    // Valid boundary integers continue to parse cleanly.
+    assert!(Selector::parse(".foo[0]").is_ok());
+    assert!(Selector::parse(".foo[18446744073709551615]").is_ok());
+    assert!(Selector::parse("[-9223372036854775808:9223372036854775807]").is_ok());
+    assert!(Selector::parse("[-1:]").is_ok());
+    assert!(Selector::parse("[:-1]").is_ok());
 }
