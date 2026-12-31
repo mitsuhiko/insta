@@ -89,6 +89,9 @@ All notable changes to insta and cargo-insta are documented here.
 - Accepting an inline snapshot now keeps the permissions of the source file.
   On Unix, the file was left readable and writable only by its owner (`0600`),
   and an executable file lost its executable bit.
+- Escape text direction characters, such as the `U+2068` and `U+2069` that
+  Fluent puts around placeables, when writing inline snapshots.  rustc denies
+  them in literals by default, so the test no longer compiled after accepting.
 
 ## 1.49.0
 

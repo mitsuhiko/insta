@@ -937,3 +937,64 @@ review:
         );
     }
 }
+
+/// rustc denies text direction characters in literals by default, so an
+/// accepted snapshot containing them has to be escaped to compile
+#[test]
+fn test_text_direction_chars() {
+    let test_project = TestFiles::new()
+        .add_cargo_toml("test_text_direction_chars")
+        .add_file(
+            "src/lib.rs",
+            r#"
+#[test]
+fn test_single_line() {
+    insta::assert_snapshot!("Hello \u{2068}Anna\u{2069}", @"");
+}
+
+#[test]
+fn test_multiline() {
+    insta::assert_snapshot!("Hello \u{2068}Anna\u{2069}\n\n  \"C:\\\"", @"");
+}
+"#
+            .to_string(),
+        )
+        .create_project();
+
+    let output = test_project
+        .insta_cmd()
+        .args(["test", "--accept"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+
+    assert_snapshot!(test_project.diff("src/lib.rs"), @r#"
+    --- Original: src/lib.rs
+    +++ Updated: src/lib.rs
+    @@ -1,10 +1,14 @@
+     
+     #[test]
+     fn test_single_line() {
+    -    insta::assert_snapshot!("Hello \u{2068}Anna\u{2069}", @"");
+    +    insta::assert_snapshot!("Hello \u{2068}Anna\u{2069}", @"Hello \u{2068}Anna\u{2069}");
+     }
+     
+     #[test]
+     fn test_multiline() {
+    -    insta::assert_snapshot!("Hello \u{2068}Anna\u{2069}\n\n  \"C:\\\"", @"");
+    +    insta::assert_snapshot!("Hello \u{2068}Anna\u{2069}\n\n  \"C:\\\"", @"
+    +    Hello \u{2068}Anna\u{2069}
+    +
+    +      \"C:\\\"
+    +    ");
+     }
+    "#);
+
+    // The updated file compiles and its snapshots match
+    let output = test_project
+        .insta_cmd()
+        .args(["test", "--check"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+}
