@@ -793,7 +793,7 @@ impl TextSnapshotContents {
     /// `closing_indentation` doesn't affect how the literal is compared.
     #[doc(hidden)]
     pub fn to_inline_indented(&self, indentation: &str, closing_indentation: &str) -> String {
-        let contents = self.normalize();
+        let mut contents = self.normalize();
         let is_multiline = contents.contains('\n');
 
         // Reading a multiline literal back strips `min_indentation`. If every
@@ -818,7 +818,16 @@ impl TextSnapshotContents {
         // character, as these would require escaping in regular strings.
         // We don't use raw strings just for newlines, as they can appear
         // literally in regular strings (avoids clippy::needless_raw_strings).
-        let (prefix, delimiter) = if contents.contains(['\\', '"']) {
+        //
+        // rustc denies text direction characters in literals, and a raw string
+        // can't escape them, so those get a regular string, escaped line by line.
+        let text_direction = |c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+        let (prefix, delimiter) = if contents.contains(text_direction) {
+            let lines = contents.split('\n').map(|line| format!("{line:?}"));
+            let lines: Vec<_> = lines.map(|l| l[1..l.len() - 1].to_string()).collect();
+            contents = lines.join("\n");
+            ("", String::new())
+        } else if contents.contains(['\\', '"']) {
             ("r", "#".repeat(required_hashes(&contents)))
         } else {
             ("", String::new())
@@ -1380,6 +1389,31 @@ fn test_escaped_format_preserves_content() {
         TextSnapshotContents::from_inline_literal("\nfoo\nbar\n").contents,
         "foo\nbar"
     );
+}
+
+/// rustc rejects literals containing these characters, so they are escaped.
+#[test]
+fn test_to_inline_escapes_text_direction_chars() {
+    use similar_asserts::assert_eq;
+
+    for (value, expected) in [
+        ("a \u{2068}b\u{2069}", r#""a \u{2068}b\u{2069}""#),
+        // Not a raw string, which can't contain escapes
+        ("\"\u{202e}\" \\ é", r#""\"\u{202e}\" \\ é""#),
+        (
+            "a \u{2068}b\u{2069}\n\n  \"c\" \\",
+            r#""
+    a \u{2068}b\u{2069}
+
+      \"c\" \\
+    ""#,
+        ),
+        // Together with a control character
+        ("a\r\u{2068}b", r#""a\r\u{2068}b""#),
+    ] {
+        let value = TextSnapshotContents::new(value.to_string(), TextSnapshotKind::Inline);
+        assert_eq!(value.to_inline("    "), expected);
+    }
 }
 
 #[test]
