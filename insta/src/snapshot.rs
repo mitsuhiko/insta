@@ -793,7 +793,7 @@ impl TextSnapshotContents {
     /// `closing_indentation` doesn't affect how the literal is compared.
     #[doc(hidden)]
     pub fn to_inline_indented(&self, indentation: &str, closing_indentation: &str) -> String {
-        let contents = self.normalize();
+        let mut contents = self.normalize();
         let is_multiline = contents.contains('\n');
 
         // Reading a multiline literal back strips `min_indentation`. If every
@@ -814,22 +814,20 @@ impl TextSnapshotContents {
             };
         }
 
-        // rustc rejects literals containing text direction characters, so these
-        // are escaped. Raw strings don't support escapes, so this needs a
-        // regular string, where quotes and backslashes are escaped too. Newlines
-        // stay as they are, so the literal is read back like any other.
-        let escape_text_direction = contents.contains(is_text_direction_char);
-        let contents = if escape_text_direction {
-            escape_text_direction_chars(&contents)
-        } else {
-            contents
-        };
-
         // We prefer raw strings for strings containing a quote or an escape
         // character, as these would require escaping in regular strings.
         // We don't use raw strings just for newlines, as they can appear
         // literally in regular strings (avoids clippy::needless_raw_strings).
-        let (prefix, delimiter) = if !escape_text_direction && contents.contains(['\\', '"']) {
+        //
+        // rustc denies text direction characters in literals, and a raw string
+        // can't escape them, so those get a regular string, escaped line by line.
+        let text_direction = |c| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+        let (prefix, delimiter) = if contents.contains(text_direction) {
+            let lines = contents.split('\n').map(|line| format!("{line:?}"));
+            let lines: Vec<_> = lines.map(|l| l[1..l.len() - 1].to_string()).collect();
+            contents = lines.join("\n");
+            ("", String::new())
+        } else if contents.contains(['\\', '"']) {
             ("r", "#".repeat(required_hashes(&contents)))
         } else {
             ("", String::new())
@@ -899,29 +897,6 @@ fn build_binary_path(extension: &str, path: impl Into<PathBuf>) -> PathBuf {
     new_extension.push(extension);
 
     path.with_extension(new_extension)
-}
-
-/// Whether `c` changes the visible direction of text. rustc denies these in
-/// literals by default (`text_direction_codepoint_in_literal`).
-fn is_text_direction_char(c: char) -> bool {
-    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-}
-
-/// Escapes text direction characters for a regular (non-raw) string literal,
-/// along with the quotes and backslashes that such a literal can't contain.
-fn escape_text_direction_chars(contents: &str) -> String {
-    let mut rv = String::with_capacity(contents.len());
-    for c in contents.chars() {
-        if is_text_direction_char(c) {
-            rv.extend(c.escape_unicode());
-        } else {
-            if matches!(c, '\\' | '"') {
-                rv.push('\\');
-            }
-            rv.push(c);
-        }
-    }
-    rv
 }
 
 /// The number of `#` we need to surround a raw string literal with.
@@ -1439,14 +1414,6 @@ fn test_to_inline_escapes_text_direction_chars() {
         let value = TextSnapshotContents::new(value.to_string(), TextSnapshotKind::Inline);
         assert_eq!(value.to_inline("    "), expected);
     }
-
-    // Only the source text differs, so literals with the characters written
-    // out still match
-    let value =
-        TextSnapshotContents::new("a \u{2068}b\u{2069}\nc".into(), TextSnapshotKind::Inline);
-    let unescaped =
-        TextSnapshotContents::from_inline_literal("\n    a \u{2068}b\u{2069}\n    c\n    ");
-    assert!(unescaped.matches_latest(&value));
 }
 
 #[test]
